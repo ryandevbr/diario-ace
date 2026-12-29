@@ -1,5 +1,5 @@
 {
-  "latest_version": 12,
-  "apk_url": "https://github.com/ryandevbr/diario-ace/releases/download/v1.1/app-release.apk",
-  "changelog": "Correção de bugs e melhoria no croqui."
+  "latest_version": 11,
+  "apk_url": "https://github.com/ryandevbr/diario-ace/releases/download/v1.0.0/diario_ace.apk",
+  "changelog": "Redesign visual, card de arboviroses, backup com croquis em imagem e correções gerais."
 }

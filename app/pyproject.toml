@@ -15,6 +15,7 @@ dependencies = [
 ]
 
 [tool.flet]
+# ATENÇÃO: não alterar org/app_id após distribuir o APK (quebra atualização e dados locais)
 org = "com.yferms.diarioace"
 product = "Diário ACE"
 company = "Ryan Lucas"
@@ -32,6 +33,8 @@ adaptive_icon_background = "#0B6E5D"
 [tool.flet.app]
 
 [tool.flet.android.permission]
+# Necessária para abrir o instalador do Android após baixar atualização via app
 "android.permission.REQUEST_INSTALL_PACKAGES" = true
+# Mantidas para compatibilidade de cópia pública de backups/croquis em Android <= 12
 "android.permission.WRITE_EXTERNAL_STORAGE" = true
 "android.permission.READ_EXTERNAL_STORAGE" = true
