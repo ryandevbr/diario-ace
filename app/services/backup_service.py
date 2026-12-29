@@ -76,7 +76,22 @@ def exportar_para_arquivo(caminho: str | Path) -> Path:
     return caminho
 
 
+CAMPOS_OBRIGATORIOS_TABELA: dict[str, tuple[str, ...]] = {
+    "motivo": ("id", "nome"),
+    "tr": ("id", "ano", "numero", "data_inicio", "data_fim", "meta_min", "meta_max"),
+    "producao": ("id", "data", "tr_id", "quantidade", "criado_em", "atualizado_em"),
+    "evento": ("id", "data", "tipo", "fracao", "criado_em"),
+    "bairro": ("id", "nome"),
+    "banco_horas": ("id", "data", "horas", "tipo", "criado_em"),
+    "recuperacao": ("id", "tr_id", "rua", "numero", "criado_em", "atualizado_em"),
+    "config": ("chave",),
+}
+
+PREFIXO_CACHE_LOCAL = "arboviroses_cache_"
+
+
 def validar_backup(dados: dict) -> None:
+    """Valida versão, tabelas e campos obrigatórios de cada registro antes de restaurar."""
     if not isinstance(dados, dict):
         raise ValueError("Arquivo não é um JSON de backup válido.")
     if dados.get("versao") != VERSAO_BACKUP:
@@ -88,15 +103,27 @@ def validar_backup(dados: dict) -> None:
         if chave not in dados or not isinstance(dados[chave], list):
             raise ValueError(f"Backup sem a chave obrigatória: {chave}.")
 
+    for tabela, campos in CAMPOS_OBRIGATORIOS_TABELA.items():
+        if tabela not in dados or dados[tabela] is None:
+            continue
+        registros = dados[tabela]
+        if not isinstance(registros, list):
+            raise ValueError(f"Tabela '{tabela}' inválida no backup.")
+        for idx, reg in enumerate(registros):
+            if not isinstance(reg, dict):
+                raise ValueError(
+                    f"Registro inválido na tabela '{tabela}' (posição {idx})."
+                )
+            for campo in campos:
+                if campo not in reg or reg[campo] is None:
+                    raise ValueError(
+                        f"Campo obrigatório '{campo}' ausente em '{tabela}' (posição {idx})."
+                    )
 
-def _extrair_croquis_do_zip(zf: zipfile.ZipFile) -> set[str]:
-    """Extrai os croquis (PDF/imagem) de croquis/ do ZIP para a pasta privada (e pública no Android).
-    Retorna o conjunto de nomes de arquivos extraídos.
-    """
-    croquis_dir = bairro_service.obter_diretorio_croquis()
-    pasta_pub = bairro_service.obter_diretorio_croquis_publico()
-    extraidos: set[str] = set()
 
+def _ler_croquis_do_zip(zf: zipfile.ZipFile) -> dict[str, bytes]:
+    """Lê os croquis (PDF/imagem) de croquis/ do ZIP em memória sem gravar em disco."""
+    arquivos: dict[str, bytes] = {}
     for member in zf.infolist():
         if member.is_dir():
             continue
@@ -107,27 +134,43 @@ def _extrair_croquis_do_zip(zf: zipfile.ZipFile) -> set[str]:
             and Path(partes[1]).suffix.lower() in EXTENSOES_CROQUI
         ):
             nome_arq = Path(partes[1]).name
-            destino_priv = croquis_dir / nome_arq
-            with zf.open(member) as src, open(destino_priv, "wb") as dst:
-                shutil.copyfileobj(src, dst)
-            extraidos.add(nome_arq)
+            arquivos[nome_arq] = zf.read(member)
+    return arquivos
 
-            if pasta_pub:
-                try:
-                    shutil.copy2(destino_priv, pasta_pub / nome_arq)
-                except Exception as ex:
-                    logger.warning(
-                        "Não foi possível copiar croqui restaurado para pasta pública: %s",
-                        ex,
-                    )
+
+def _gravar_croquis_extraidos(croquis_em_memoria: dict[str, bytes]) -> set[str]:
+    """Grava os croquis já validados na pasta privada (e pública no Android)."""
+    if not croquis_em_memoria:
+        return set()
+    croquis_dir = bairro_service.obter_diretorio_croquis()
+    pasta_pub = bairro_service.obter_diretorio_croquis_publico()
+    extraidos: set[str] = set()
+
+    for nome_arq, conteudo in croquis_em_memoria.items():
+        destino_priv = croquis_dir / nome_arq
+        destino_priv.write_bytes(conteudo)
+        extraidos.add(nome_arq)
+
+        if pasta_pub:
+            try:
+                shutil.copy2(destino_priv, pasta_pub / nome_arq)
+            except Exception as ex:
+                logger.warning(
+                    "Não foi possível copiar croqui restaurado para pasta pública: %s",
+                    ex,
+                )
 
     return extraidos
 
 
 def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
-    """Lê o backup (.zip ou .json legado), restaura o banco e extrai os croquis."""
+    """Lê o backup (.zip ou .json legado), valida tudo antes de alterar banco/arquivos.
+
+    Quando substituir=True, substitui também as configurações da tabela `config`,
+    preservando chaves de cache local (ex.: `arboviroses_cache_*`).
+    """
     caminho = Path(caminho)
-    croquis_extraidos: set[str] = set()
+    croquis_em_memoria: dict[str, bytes] = {}
 
     if caminho.suffix.lower() == ".zip" or zipfile.is_zipfile(caminho):
         with zipfile.ZipFile(caminho, "r") as zf:
@@ -139,7 +182,7 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
             conteudo_json = zf.read("dados.json").decode("utf-8")
             dados = json.loads(conteudo_json)
             validar_backup(dados)
-            croquis_extraidos = _extrair_croquis_do_zip(zf)
+            croquis_em_memoria = _ler_croquis_do_zip(zf)
     else:
         dados = json.loads(caminho.read_text(encoding="utf-8"))
         validar_backup(dados)
@@ -149,6 +192,7 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
     recuperacoes = dados.get("recuperacao")
     configs = dados.get("config")
     croquis_dir = bairro_service.obter_diretorio_croquis()
+    croquis_extraidos: set[str] = set()
 
     with db_session(commit=True) as conn:
         cur = conn.cursor()
@@ -163,6 +207,11 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
                 cur.execute("DELETE FROM bairro")
             if isinstance(banco_horas, list):
                 cur.execute("DELETE FROM banco_horas")
+            if isinstance(configs, list):
+                cur.execute(
+                    "DELETE FROM config WHERE chave NOT LIKE ?",
+                    (f"{PREFIXO_CACHE_LOCAL}%",),
+                )
 
         for m in dados["motivo"]:
             cur.execute(
@@ -173,30 +222,15 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
         if isinstance(bairros, list):
             agora_iso = datetime.now().isoformat()
             for b in bairros:
-                croqui_local = None
-                croqui_salvo = b.get("croqui_path")
-                if croqui_salvo:
-                    candidato = croquis_dir / Path(croqui_salvo).name
-                    if candidato.is_file():
-                        croqui_local = str(candidato)
-                if croqui_local is None:
-                    for ext in EXTENSOES_CROQUI:
-                        nome_padrao = f"croqui_{b['id']}{ext}"
-                        candidato = croquis_dir / nome_padrao
-                        if nome_padrao in croquis_extraidos and candidato.is_file():
-                            croqui_local = str(candidato)
-                            break
-
                 cur.execute(
                     "INSERT OR REPLACE INTO bairro "
                     "(id, nome, ativo, criado_em, croqui_path) "
-                    "VALUES (?, ?, ?, ?, ?)",
+                    "VALUES (?, ?, ?, ?, NULL)",
                     (
                         b["id"],
                         b["nome"],
                         b.get("ativo", 1),
                         b.get("criado_em") or agora_iso,
-                        croqui_local,
                     ),
                 )
 
@@ -296,10 +330,34 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
 
         if isinstance(configs, list):
             for cfg in configs:
-                if "chave" in cfg:
+                chave_cfg = cfg.get("chave")
+                if chave_cfg and not str(chave_cfg).startswith(PREFIXO_CACHE_LOCAL):
                     cur.execute(
                         "INSERT OR REPLACE INTO config (chave, valor) VALUES (?, ?)",
-                        (cfg["chave"], cfg.get("valor")),
+                        (chave_cfg, cfg.get("valor")),
+                    )
+
+        # Grava croquis em disco somente após todas as inserções no banco passarem
+        croquis_extraidos = _gravar_croquis_extraidos(croquis_em_memoria)
+        if isinstance(bairros, list):
+            for b in bairros:
+                croqui_local = None
+                croqui_salvo = b.get("croqui_path")
+                if croqui_salvo:
+                    candidato = croquis_dir / Path(croqui_salvo).name
+                    if candidato.is_file():
+                        croqui_local = str(candidato)
+                if croqui_local is None:
+                    for ext in EXTENSOES_CROQUI:
+                        nome_padrao = f"croqui_{b['id']}{ext}"
+                        candidato = croquis_dir / nome_padrao
+                        if nome_padrao in croquis_extraidos and candidato.is_file():
+                            croqui_local = str(candidato)
+                            break
+                if croqui_local is not None:
+                    cur.execute(
+                        "UPDATE bairro SET croqui_path=? WHERE id=?",
+                        (croqui_local, b["id"]),
                     )
 
     return {

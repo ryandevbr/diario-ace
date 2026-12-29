@@ -217,6 +217,46 @@ def test_backup_zip_inclui_e_restaura_croqui_imagem_jpg(
     assert info_fantasma["croqui_path"] is None
 
 
+def test_backup_corrompido_nao_altera_banco_nem_croquis_e_config_preserva_cache(
+    temp_db: Path, tmp_path: Path
+) -> None:
+    tr1 = tr_service.listar_trs(2026)[0]
+    b_id = bairro_service.criar("Bairro Preservado")
+    img = tmp_path / "original.jpg"
+    img.write_bytes(b"ORIGINAL-JPG-BYTES")
+    caminho_croqui = Path(bairro_service.salvar_croqui(b_id, str(img)))
+    producao_service.registrar_producao(date(2026, 1, 10), tr1.id, 19, bairro_id=b_id)
+    config_service.definir("chave_antiga", "valor_antigo")
+    config_service.definir("arboviroses_cache_3168705_dengue", '{"ok": true}')
+
+    # Backup válido exportado para depois corromper
+    arq_valido = tmp_path / "valido.zip"
+    backup_service.exportar_para_arquivo(arq_valido)
+
+    # Cria backup corrompido: registro de produção sem campo obrigatório 'quantidade'
+    # e croqui com bytes sobrescritos no ZIP
+    dados_corrompidos = backup_service.exportar_para_dict()
+    dados_corrompidos["producao"] = [{"id": 99, "data": "2026-01-11", "tr_id": tr1.id}]
+    arq_corrompido = tmp_path / "corrompido.zip"
+    with zipfile.ZipFile(arq_corrompido, "w") as zf:
+        zf.writestr("dados.json", json.dumps(dados_corrompidos))
+        zf.writestr(f"croquis/croqui_{b_id}.jpg", b"SOBRESCRITO-INDEVIDAMENTE")
+
+    with pytest.raises(ValueError, match="Campo obrigatório"):
+        backup_service.importar_de_arquivo(arq_corrompido, substituir=True)
+
+    # Banco e croqui em disco permanecem intactos
+    assert producao_service.producao_do_dia(date(2026, 1, 10)) == 19
+    assert caminho_croqui.read_bytes() == b"ORIGINAL-JPG-BYTES"
+
+    # Agora testa substituição de config preservando cache local de arboviroses
+    config_service.definir("chave_so_local", "deve_sumir")
+    backup_service.importar_de_arquivo(arq_valido, substituir=True)
+    assert config_service.obter("chave_so_local") is None
+    assert config_service.obter("chave_antiga") == "valor_antigo"
+    assert config_service.obter("arboviroses_cache_3168705_dengue") == '{"ok": true}'
+
+
 def test_backup_compatibilidade_v1_antigo(
     temp_db: Path, tmp_path: Path
 ) -> None:
