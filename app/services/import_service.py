@@ -197,9 +197,16 @@ def importar_linhas(linhas: list[dict]) -> dict:
                     bairros_cache[chave_b] = bairro_id
                     bairros_criados.add(nome_limpo)
 
-            existente = cur.execute(
-                "SELECT id FROM producao WHERE data=?", (d.isoformat(),)
-            ).fetchone()
+            if bairro_id is not None:
+                existente = cur.execute(
+                    "SELECT id FROM producao WHERE data=? AND bairro_id=?",
+                    (d.isoformat(), bairro_id),
+                ).fetchone()
+            else:
+                existente = cur.execute(
+                    "SELECT id FROM producao WHERE data=? AND bairro_id IS NULL",
+                    (d.isoformat(),),
+                ).fetchone()
 
             if existente:
                 cur.execute(

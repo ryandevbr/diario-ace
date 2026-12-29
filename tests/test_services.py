@@ -300,6 +300,26 @@ def test_importacao_csv_producao(temp_db: Path, tmp_path: Path) -> None:
     assert prod["fechados"] == 4
 
 
+def test_importacao_csv_multi_bairro_mesmo_dia(
+    temp_db: Path, tmp_path: Path
+) -> None:
+    csv_path = tmp_path / "planilha_multi.csv"
+    csv_path.write_text(
+        "Data;Total T;Bairro;Atividade;Fechados;Resgates;Recusas;Observações\n"
+        "12/03/2026;18;Bairro Alfa;Tratamento;2;1;0;Manhã\n"
+        "12/03/2026;14;Bairro Beta;Tratamento;1;0;1;Tarde\n",
+        encoding="utf-8",
+    )
+    linhas = import_service.ler_planilha(csv_path)
+    res = import_service.importar_linhas(linhas)
+    assert res["inseridos"] == 2
+    assert res["atualizados"] == 0
+
+    registros = producao_service.listar_producoes_do_dia(date(2026, 3, 12))
+    assert len(registros) == 2
+    assert sum(r["quantidade"] for r in registros) == 32
+
+
 def test_pdf_escapa_caracteres_especiais_e_relatorio_inclui_bairros_inativos(
     temp_db: Path, tmp_path: Path
 ) -> None:
