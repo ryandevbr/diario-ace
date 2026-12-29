@@ -767,3 +767,40 @@ def test_calculadora_larvicida_virgula_negativos_e_faixas() -> None:
     assert "12 colheres" in calculadora_service.obter_dosagem(1500)
     assert calculadora_service.FONTE_TABELA_DOSAGEM
     assert calculadora_service.DATA_REFERENCIA_TABELA
+
+
+def test_validacoes_servico_rejeitam_quantidade_negativa_e_tr_sobreposto(
+    temp_db: Path, tmp_path: Path
+) -> None:
+    trs = tr_service.listar_trs(2026)
+    tr1, tr2 = trs[0], trs[1]
+
+    # Quantidade ou contador negativo rejeitado em registrar_producao
+    with pytest.raises(ValueError, match="negativa"):
+        producao_service.registrar_producao(date(2026, 1, 10), tr1.id, -5)
+    with pytest.raises(ValueError, match="negativa"):
+        producao_service.registrar_producao(
+            date(2026, 1, 10), tr1.id, 10, fechados=-1
+        )
+
+    # Quantidade negativa rejeitada na importação CSV e em lote
+    csv_neg = tmp_path / "negativo.csv"
+    csv_neg.write_text("Data;Total T\n10/01/2026;-3\n", encoding="utf-8")
+    with pytest.raises(import_service.ImportacaoErro, match="negativo"):
+        import_service.ler_planilha(csv_neg)
+    with pytest.raises(import_service.ImportacaoErro, match="negativos"):
+        import_service.importar_linhas(
+            [{"data": date(2026, 1, 10), "quantidade": -2, "observacao": None}]
+        )
+
+    # Sobreposição de datas entre TR 1 e TR 2 rejeitada
+    with pytest.raises(ValueError, match="sobrepõe"):
+        tr_service.atualizar_tr(
+            tr1.id,
+            tr1.data_inicio,
+            tr2.data_inicio,
+            tr1.meta_min,
+            tr1.meta_max,
+        )
+    with pytest.raises(ValueError, match="sobrepõe"):
+        tr_service.atualizar_datas(tr2.id, tr1.data_fim, tr2.data_fim)

@@ -49,8 +49,29 @@ def seed_trs_do_ano(ano: int) -> None:
             )
 
 
+def _validar_sem_sobreposicao(
+    conn, tr_id: int, inicio: date, fim: date
+) -> None:
+    if inicio > fim:
+        raise ValueError(
+            "A data de início não pode ser posterior à data de fim."
+        )
+    conflito = conn.execute(
+        "SELECT numero, ano, data_inicio, data_fim FROM tr "
+        "WHERE id != ? AND data_inicio <= ? AND data_fim >= ? "
+        "ORDER BY ano, numero LIMIT 1",
+        (tr_id, fim.isoformat(), inicio.isoformat()),
+    ).fetchone()
+    if conflito:
+        raise ValueError(
+            f"Período sobrepõe o TR {conflito['numero']}/{conflito['ano']} "
+            f"({conflito['data_inicio']} a {conflito['data_fim']})."
+        )
+
+
 def atualizar_datas(tr_id: int, inicio: date, fim: date) -> None:
     with db_session(commit=True) as conn:
+        _validar_sem_sobreposicao(conn, tr_id, inicio, fim)
         conn.execute(
             "UPDATE tr SET data_inicio=?, data_fim=? WHERE id=?",
             (inicio.isoformat(), fim.isoformat(), tr_id),
@@ -68,7 +89,8 @@ def listar_trs(ano: int) -> list[TR]:
 def tr_por_data(d: date) -> TR | None:
     with db_session() as conn:
         row = conn.execute(
-            "SELECT * FROM tr WHERE data_inicio<=? AND data_fim>=? LIMIT 1",
+            "SELECT * FROM tr WHERE data_inicio<=? AND data_fim>=? "
+            "ORDER BY ano DESC, numero DESC LIMIT 1",
             (d.isoformat(), d.isoformat()),
         ).fetchone()
     return _row_to_tr(row) if row else None
@@ -82,7 +104,14 @@ def atualizar_tr(
     meta_max: int,
     producao_inicial: int = 0,
 ) -> None:
+    if meta_min < 0 or meta_max < 0:
+        raise ValueError("As metas não podem ser negativas.")
+    if meta_min > meta_max:
+        raise ValueError("A meta mínima não pode ser maior que a máxima.")
+    if producao_inicial < 0:
+        raise ValueError("A produção inicial não pode ser negativa.")
     with db_session(commit=True) as conn:
+        _validar_sem_sobreposicao(conn, tr_id, inicio, fim)
         conn.execute(
             "UPDATE tr SET data_inicio=?, data_fim=?, meta_min=?, "
             "meta_max=?, producao_inicial=? WHERE id=?",

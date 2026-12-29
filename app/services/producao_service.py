@@ -2,6 +2,22 @@ from datetime import date, datetime, timedelta
 from app.database import db_session
 
 
+def _validar_nao_negativos(
+    quantidade: int,
+    fechados: int = 0,
+    resgatados: int = 0,
+    recusados: int = 0,
+) -> None:
+    for nome, val in (
+        ("Quantidade", quantidade),
+        ("Fechados", fechados),
+        ("Resgatados", resgatados),
+        ("Recusados", recusados),
+    ):
+        if val < 0:
+            raise ValueError(f"{nome} não pode ser negativa.")
+
+
 def registrar_producao(
     d: date,
     tr_id: int,
@@ -15,6 +31,7 @@ def registrar_producao(
     motivo_id: int | None = None,
     obs: str | None = None,
 ) -> None:
+    _validar_nao_negativos(quantidade, fechados, resgatados, recusados)
     agora = datetime.now().isoformat()
     bairro_chave = bairro_id if bairro_id is not None else -1
     atividade_chave = (atividade or "").strip()
@@ -65,6 +82,7 @@ def atualizar_producao_completa(
     recusados: int = 0,
     observacao: str | None = None,
 ) -> None:
+    _validar_nao_negativos(quantidade, fechados, resgatados, recusados)
     with db_session(commit=True) as conn:
         conn.execute(
             "UPDATE producao SET quantidade=?, bairro_id=?, atividade=?, "
@@ -126,6 +144,7 @@ def atualizar_producao(
     quantidade: int,
     obs: str | None = None,
 ) -> None:
+    _validar_nao_negativos(quantidade)
     with db_session(commit=True) as conn:
         conn.execute(
             "UPDATE producao SET quantidade=?, observacao=?, atualizado_em=? WHERE id=?",

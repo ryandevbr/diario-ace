@@ -185,9 +185,14 @@ def _item_tr(page: ft.Page, tr, recarregar: Callable[[], None]) -> ft.Control:
                 page.update()
                 return
 
-            tr_service.atualizar_tr(
-                tr.id, ini, fim, meta_min, meta_max, inicial
-            )
+            try:
+                tr_service.atualizar_tr(
+                    tr.id, ini, fim, meta_min, meta_max, inicial
+                )
+            except ValueError as ex:
+                erro.value = str(ex)
+                page.update()
+                return
             page.pop_dialog()
             snack(page, f"TR {tr.numero} atualizado.")
             recarregar()

@@ -45,9 +45,12 @@ def _parse_int(valor, campo: str) -> int:
     if valor is None or valor == "":
         return 0
     try:
-        return int(float(valor))
+        n = int(float(valor))
     except (TypeError, ValueError) as ex:
         raise ImportacaoErro(f"{campo} inválido: {valor!r}") from ex
+    if n < 0:
+        raise ImportacaoErro(f"{campo} não pode ser negativo: {n}")
+    return n
 
 
 def _parse_texto(valor) -> str | None:
@@ -173,6 +176,11 @@ def importar_linhas(linhas: list[dict]) -> dict:
             fechados: int = linha.get("fechados", 0) or 0
             resgatados: int = linha.get("resgatados", 0) or 0
             recusados: int = linha.get("recusados", 0) or 0
+
+            if qtd < 0 or fechados < 0 or resgatados < 0 or recusados < 0:
+                raise ImportacaoErro(
+                    f"Valores negativos não são permitidos na data {d.isoformat()}."
+                )
 
             tr = next(
                 (t for t in todos_trs if t.data_inicio <= d <= t.data_fim),
