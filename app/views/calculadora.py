@@ -66,6 +66,9 @@ def build(page: ft.Page) -> ft.Control:
                     divisor(page),
                     texto_legenda(page, "Dose recomendada"),
                     texto_dose,
+                    texto_legenda(
+                        page, calculadora_service.FONTE_TABELA_DOSAGEM
+                    ),
                 ],
                 spacing=SP_SM,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
@@ -100,36 +103,47 @@ def build(page: ft.Page) -> ft.Control:
 
     def calcular(e) -> None:
         try:
-            def get_val(campo: ft.TextField) -> float:
-                bruto = (campo.value or "").strip().replace(",", ".")
-                return float(bruto) if bruto else 0.0
-
             tipo = dropdown_tipo.value
-            volume = 0.0
-
             if tipo == "retangular":
-                volume = calculadora_service.calcular_volume_retangular(
-                    get_val(campo_comp), get_val(campo_larg), get_val(campo_alt)
+                c = calculadora_service.parse_medida_cm(
+                    campo_comp.value, "Comprimento"
                 )
+                l = calculadora_service.parse_medida_cm(
+                    campo_larg.value, "Largura"
+                )
+                h = calculadora_service.parse_medida_cm(
+                    campo_alt.value, "Altura"
+                )
+                volume = calculadora_service.calcular_volume_retangular(c, l, h)
             elif tipo == "cilindrico":
-                volume = calculadora_service.calcular_volume_cilindrico(
-                    get_val(campo_diam), get_val(campo_alt)
+                d = calculadora_service.parse_medida_cm(
+                    campo_diam.value, "Diâmetro"
                 )
+                h = calculadora_service.parse_medida_cm(
+                    campo_alt.value, "Altura"
+                )
+                volume = calculadora_service.calcular_volume_cilindrico(d, h)
             elif tipo == "triangular":
-                volume = calculadora_service.calcular_volume_triangular(
-                    get_val(campo_base), get_val(campo_larg), get_val(campo_alt)
+                b = calculadora_service.parse_medida_cm(
+                    campo_base.value, "Base"
                 )
-
-            if volume <= 0:
-                snack(page, "Preencha as medidas corretamente.", tom="danger")
+                l = calculadora_service.parse_medida_cm(
+                    campo_larg.value, "Largura"
+                )
+                h = calculadora_service.parse_medida_cm(
+                    campo_alt.value, "Altura"
+                )
+                volume = calculadora_service.calcular_volume_triangular(b, l, h)
+            else:
+                snack(page, "Tipo de depósito inválido.", tom="danger")
                 return
 
             texto_volume.value = f"{fmt_num(volume, casas=1)} L"
             texto_dose.value = calculadora_service.obter_dosagem(volume)
             resultado_container.visible = True
             page.update()
-        except ValueError:
-            snack(page, "Digite apenas números.", tom="danger")
+        except ValueError as ex:
+            snack(page, str(ex), tom="danger")
 
     atualizar_campos()
 

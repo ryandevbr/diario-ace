@@ -728,3 +728,42 @@ def test_formulario_sem_teto_40_permite_registrar_e_reeditar_55_imoveis(
     btn_mais = campos_edicao["qtd_ui"].controls[2]
     btn_mais.on_click(None)
     assert campos_edicao["qtd"].value == "56"
+
+
+def test_calculadora_larvicida_virgula_negativos_e_faixas() -> None:
+    from app.services import calculadora_service
+
+    # Vírgula e ponto aceitos
+    assert calculadora_service.parse_medida_cm("100,5", "Comprimento") == 100.5
+    assert calculadora_service.parse_medida_cm("100.5", "Comprimento") == 100.5
+    vol = calculadora_service.calcular_volume_retangular(
+        calculadora_service.parse_medida_cm("100,5"),
+        calculadora_service.parse_medida_cm("100"),
+        calculadora_service.parse_medida_cm("100"),
+    )
+    assert round(vol, 1) == 1005.0
+
+    # Medidas <= 0 rejeitadas (inclusive dois negativos que multiplicados dariam positivo)
+    with pytest.raises(ValueError):
+        calculadora_service.parse_medida_cm("-10", "Altura")
+    with pytest.raises(ValueError):
+        calculadora_service.parse_medida_cm("0", "Altura")
+    with pytest.raises(ValueError):
+        calculadora_service.calcular_volume_retangular(-10, -10, 10)
+    with pytest.raises(ValueError):
+        calculadora_service.calcular_volume_cilindrico(-50, 100)
+    with pytest.raises(ValueError):
+        calculadora_service.calcular_volume_triangular(10, -20, -30)
+
+    # Faixas da tabela de dosagem
+    assert calculadora_service.obter_dosagem(0) == "0 colheres"
+    assert "½ colher" in calculadora_service.obter_dosagem(50)
+    assert "1 colher" in calculadora_service.obter_dosagem(100)
+    assert "1,5 colheres" in calculadora_service.obter_dosagem(200)
+    assert "2 colheres" in calculadora_service.obter_dosagem(250)
+    assert "2,5 colheres" in calculadora_service.obter_dosagem(300)
+    assert "4 colheres" in calculadora_service.obter_dosagem(500)
+    assert "8 colheres" in calculadora_service.obter_dosagem(1000)
+    assert "12 colheres" in calculadora_service.obter_dosagem(1500)
+    assert calculadora_service.FONTE_TABELA_DOSAGEM
+    assert calculadora_service.DATA_REFERENCIA_TABELA
