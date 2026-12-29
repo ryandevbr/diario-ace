@@ -1,19 +1,42 @@
 from datetime import date
 import flet as ft
 
-from app.components.ui import card, snack
+from app.components.tema import (
+    ALTURA_TOQUE_MIN,
+    FONT_CORPO,
+    FONT_LEGENDA,
+    RAIO_BOTAO,
+    SP_MD,
+    SP_SM,
+    plural,
+    tokens,
+)
+from app.components.ui import (
+    botao_icone,
+    botao_primario,
+    botao_secundario,
+    card,
+    chip_status,
+    confirmar_exclusao,
+    container_tela,
+    par_suave_do_tom,
+    snack,
+    subtitulo_tela,
+    texto_legenda,
+    titulo_secao,
+)
 from app.services import pdf_service, recuperacao_service, tr_service
 from app.utils.datas import para_br
 from app.utils.share import compartilhar_ou_salvar_pdf, salvar_pdf_com_picker
 
-CORES_STATUS = {
-    "fechado": ft.Colors.RED_500,
-    "atendida": ft.Colors.GREEN_600,
-    "abandonada": ft.Colors.GREY_600,
-    "recusado": ft.Colors.ORANGE_700,
+TOM_STATUS: dict[str, str] = {
+    "fechado": "danger",
+    "atendida": "success",
+    "abandonada": "neutro",
+    "recusado": "warning",
 }
 
-LABEL_STATUS = {
+LABEL_STATUS: dict[str, str] = {
     "fechado": "Fechado",
     "atendida": "Atendida",
     "abandonada": "Abandonada",
@@ -23,8 +46,6 @@ LABEL_STATUS = {
 LADOS = [f"Lado {i}" for i in range(1, 9)]
 QUARTEIROES = [str(i) for i in range(1, 61)]
 
-FUNDO_INATIVO = getattr(ft.Colors, "SURFACE_VARIANT", ft.Colors.GREY_100)
-TEXTO_SECUNDARIO = getattr(ft.Colors, "ON_SURFACE_VARIANT", ft.Colors.GREY_700)
 PEQUENAS_PREPOSICOES = {
     "de",
     "da",
@@ -58,24 +79,31 @@ def capitalizar_rua(s: str) -> str:
 
 
 def build(page: ft.Page) -> ft.Control:
+    t = tokens(page)
     hoje = date.today()
     tr = tr_service.tr_por_data(hoje)
     if tr is None:
-        return ft.Container(
-            padding=20, content=ft.Text("Sem TR ativo para hoje.")
+        return container_tela(
+            page,
+            [
+                ft.Text(
+                    "Sem TR ativo para hoje.",
+                    size=FONT_CORPO,
+                    color=t.text_muted,
+                )
+            ],
         )
 
     filtro_atual: dict[str, str | None] = {"status": None, "quarteirao": None}
 
-    filtros_btns = ft.Row(spacing=6, wrap=True)
-    lista = ft.Column(spacing=8, controls=[])
-    resumo = ft.Text("", size=13, color=TEXTO_SECUNDARIO)
+    filtros_btns = ft.Row(spacing=SP_SM, wrap=True)
+    lista = ft.Column(spacing=SP_SM, controls=[])
+    resumo = texto_legenda(page, "")
 
     filtro_quarteirao_dd = ft.Dropdown(
         label="Filtrar por quarteirão",
         options=[ft.dropdown.Option(key="", text="Todos")],
         value="",
-        width=200,
     )
 
     def on_quarteirao_change(e) -> None:
@@ -100,41 +128,37 @@ def build(page: ft.Page) -> ft.Control:
         return itens
 
     def montar_filtros(todos: list[dict], contagem: dict[str, int]) -> None:
+        pal = tokens(page)
         filtros_btns.controls.clear()
         opcoes = [
-            (None, "Todas", ft.Colors.TEAL_700),
-            (
-                "fechado",
-                f"Fechadas ({contagem.get('fechado', 0)})",
-                CORES_STATUS["fechado"],
-            ),
-            (
-                "atendida",
-                f"Atendidas ({contagem.get('atendida', 0)})",
-                CORES_STATUS["atendida"],
-            ),
-            (
-                "abandonada",
-                f"Abandonadas ({contagem.get('abandonada', 0)})",
-                CORES_STATUS["abandonada"],
-            ),
-            (
-                "recusado",
-                f"Recusados ({contagem.get('recusado', 0)})",
-                CORES_STATUS["recusado"],
-            ),
+            (None, "Todas", "primary"),
+            ("fechado", f"Fechadas ({contagem.get('fechado', 0)})", "danger"),
+            ("atendida", f"Atendidas ({contagem.get('atendida', 0)})", "success"),
+            ("abandonada", f"Abandonadas ({contagem.get('abandonada', 0)})", "neutro"),
+            ("recusado", f"Recusados ({contagem.get('recusado', 0)})", "warning"),
         ]
-        for valor, label, cor in opcoes:
+        for valor, label, tom in opcoes:
             ativo = filtro_atual["status"] == valor
+            fundo_suave, cor_texto_suave = par_suave_do_tom(page, tom)
             filtros_btns.controls.append(
                 ft.TextButton(
                     label,
+                    height=ALTURA_TOQUE_MIN,
                     on_click=lambda e, v=valor: definir_filtro(v),
                     style=ft.ButtonStyle(
-                        bgcolor=cor if ativo else FUNDO_INATIVO,
-                        color=ft.Colors.WHITE if ativo else cor,
-                        shape=ft.RoundedRectangleBorder(radius=20),
-                        padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                        bgcolor=fundo_suave if ativo else pal.surface,
+                        color=cor_texto_suave if ativo else pal.text_muted,
+                        side=ft.BorderSide(
+                            1, cor_texto_suave if ativo else pal.border
+                        ),
+                        shape=ft.RoundedRectangleBorder(radius=RAIO_BOTAO),
+                        padding=ft.Padding.symmetric(
+                            horizontal=SP_MD, vertical=SP_SM
+                        ),
+                        text_style=ft.TextStyle(
+                            size=FONT_LEGENDA,
+                            weight=ft.FontWeight.W_600 if ativo else ft.FontWeight.W_500,
+                        ),
                     ),
                 )
             )
@@ -159,20 +183,25 @@ def build(page: ft.Page) -> ft.Control:
 
     def montar_resumo(contagem: dict[str, int]) -> None:
         total = sum(contagem.values())
+        fech = contagem.get("fechado", 0)
+        atend = contagem.get("atendida", 0)
+        aband = contagem.get("abandonada", 0)
         resumo.value = (
-            f"Total no TR: {total} endereços — "
-            f"{contagem.get('fechado', 0)} fechados, "
-            f"{contagem.get('atendida', 0)} atendidos, "
-            f"{contagem.get('abandonada', 0)} abandonados."
+            f"Total no TR: {plural(total, 'endereço', 'endereços')} — "
+            f"{plural(fech, 'fechado', 'fechados')}, "
+            f"{plural(atend, 'atendido', 'atendidos')}, "
+            f"{plural(aband, 'abandonado', 'abandonados')}."
         )
 
     def montar_lista(itens_filtrados: list[dict]) -> None:
+        pal = tokens(page)
         lista.controls.clear()
         if not itens_filtrados:
             lista.controls.append(
                 ft.Text(
                     "Nenhum endereço cadastrado nesta categoria.",
-                    color=TEXTO_SECUNDARIO,
+                    size=FONT_CORPO,
+                    color=pal.text_muted,
                 )
             )
             return
@@ -202,7 +231,7 @@ def build(page: ft.Page) -> ft.Control:
                 ),
             )
         except Exception as ex:
-            snack(page, f"Erro ao gerar PDF: {ex}", ft.Colors.RED_500)
+            snack(page, f"Erro ao gerar PDF: {ex}", tom="danger")
 
     async def compartilhar_pdf(e) -> None:
         try:
@@ -216,10 +245,9 @@ def build(page: ft.Page) -> ft.Control:
                 ),
             )
         except Exception as ex:
-            snack(page, f"Erro ao compartilhar: {ex}", ft.Colors.RED_500)
+            snack(page, f"Erro ao compartilhar: {ex}", tom="danger")
 
     def recarregar() -> None:
-        # Consulta única ao banco por atualização de tela
         todos = recuperacao_service.listar_por_tr(tr.id, None)
         contagem: dict[str, int] = {}
         for it in todos:
@@ -235,13 +263,13 @@ def build(page: ft.Page) -> ft.Control:
         label="Quarteirão",
         options=[ft.dropdown.Option(key=q, text=q) for q in QUARTEIROES],
         value="1",
-        width=140,
+        expand=True,
     )
     form_lado_dd = ft.Dropdown(
         label="Lado",
         options=[ft.dropdown.Option(key=l, text=l) for l in LADOS],
         value="Lado 1",
-        width=140,
+        expand=True,
     )
     campo_rua = ft.TextField(label="Rua (ex.: Guanabara)")
     campo_numero = ft.TextField(label="Número (ex.: 130A, 130/1)")
@@ -251,7 +279,7 @@ def build(page: ft.Page) -> ft.Control:
         rua = (campo_rua.value or "").strip()
         numero = (campo_numero.value or "").strip()
         if not rua or not numero:
-            snack(page, "Rua e número são obrigatórios.", ft.Colors.RED_500)
+            snack(page, "Rua e número são obrigatórios.", tom="danger")
             return
         rua = capitalizar_rua(rua)
 
@@ -273,108 +301,77 @@ def build(page: ft.Page) -> ft.Control:
         page,
         ft.Column(
             [
-                ft.Text(
-                    "Adicionar endereço", size=14, weight=ft.FontWeight.BOLD
-                ),
-                ft.Row([form_quarteirao_dd, form_lado_dd], spacing=8),
+                titulo_secao(page, "Adicionar endereço"),
+                ft.Row([form_quarteirao_dd, form_lado_dd], spacing=SP_SM),
                 campo_rua,
                 campo_numero,
                 campo_obs,
-                ft.Button(
-                    "Adicionar à lista",
-                    icon=ft.Icons.ADD_LOCATION_ALT,
-                    on_click=salvar,
-                    style=ft.ButtonStyle(
-                        bgcolor=ft.Colors.TEAL_700,
-                        color=ft.Colors.WHITE,
-                        shape=ft.RoundedRectangleBorder(radius=10),
-                        padding=ft.Padding.symmetric(
-                            horizontal=20, vertical=14
+                ft.Row(
+                    [
+                        botao_primario(
+                            page,
+                            "Adicionar à lista",
+                            on_click=salvar,
+                            icone=ft.Icons.ADD_LOCATION_ALT_OUTLINED,
+                            expand=True,
                         ),
-                    ),
+                    ]
                 ),
             ],
-            spacing=10,
+            spacing=SP_MD,
         ),
     )
 
     recarregar()
 
-    return ft.Column(
-        scroll=ft.ScrollMode.AUTO,
-        controls=[
-            ft.Container(
-                padding=20,
-                content=ft.Column(
+    return container_tela(
+        page,
+        [
+            subtitulo_tela(
+                page,
+                f"TR {tr.numero} · {para_br(tr.data_inicio)} a {para_br(tr.data_fim)}",
+            ),
+            resumo,
+            ft.Row(
+                [
+                    botao_secundario(
+                        page,
+                        "Exportar PDF",
+                        on_click=exportar_pdf,
+                        icone=ft.Icons.PICTURE_AS_PDF_OUTLINED,
+                        expand=True,
+                    ),
+                    botao_secundario(
+                        page,
+                        "Compartilhar",
+                        on_click=compartilhar_pdf,
+                        icone=ft.Icons.SHARE_OUTLINED,
+                        expand=True,
+                    ),
+                ],
+                spacing=SP_SM,
+            ),
+            form,
+            card(
+                page,
+                ft.Column(
                     [
-                        ft.Text(
-                            "Recuperação", size=28, weight=ft.FontWeight.BOLD
-                        ),
-                        ft.Text(
-                            f"TR {tr.numero} — {para_br(tr.data_inicio)} a {para_br(tr.data_fim)}",
-                            size=13,
-                            color=TEXTO_SECUNDARIO,
-                        ),
-                        ft.Container(height=8),
-                        resumo,
-                        ft.Container(height=4),
-                        ft.Row(
-                            [
-                                ft.Button(
-                                    "Exportar PDF",
-                                    icon=ft.Icons.PICTURE_AS_PDF,
-                                    on_click=exportar_pdf,
-                                    style=ft.ButtonStyle(
-                                        bgcolor=ft.Colors.GREY_800,
-                                        color=ft.Colors.WHITE,
-                                        shape=ft.RoundedRectangleBorder(
-                                            radius=10
-                                        ),
-                                        padding=ft.Padding.symmetric(
-                                            horizontal=16, vertical=10
-                                        ),
-                                    ),
-                                ),
-                                ft.Button(
-                                    "Compartilhar PDF",
-                                    icon=ft.Icons.SHARE,
-                                    on_click=compartilhar_pdf,
-                                    style=ft.ButtonStyle(
-                                        bgcolor=ft.Colors.BLUE_700,
-                                        color=ft.Colors.WHITE,
-                                        shape=ft.RoundedRectangleBorder(
-                                            radius=10
-                                        ),
-                                    ),
-                                ),
-                            ],
-                            spacing=8,
-                            wrap=True,
-                        ),
-                        ft.Container(height=8),
-                        form,
-                        ft.Container(height=8),
-                        ft.Text(
-                            "Filtrar por status",
-                            size=12,
-                            weight=ft.FontWeight.BOLD,
-                            color=TEXTO_SECUNDARIO,
-                        ),
+                        titulo_secao(page, "Filtrar endereços"),
                         filtros_btns,
-                        ft.Container(height=6),
                         filtro_quarteirao_dd,
-                        ft.Container(height=8),
-                        lista,
-                    ]
+                    ],
+                    spacing=SP_MD,
                 ),
-            )
+            ),
+            lista,
         ],
     )
 
 
 def _item_recuperacao(page: ft.Page, item: dict, recarregar) -> ft.Control:
+    t = tokens(page)
     status = item["status"]
-    cor = CORES_STATUS.get(status, ft.Colors.GREY_500)
+    tom = TOM_STATUS.get(status, "neutro")
 
     partes_rua = [item["rua"], item["numero"]]
     endereco = ", ".join(p for p in partes_rua if p)
@@ -392,37 +389,59 @@ def _item_recuperacao(page: ft.Page, item: dict, recarregar) -> ft.Control:
         recarregar()
 
     def excluir(e) -> None:
-        def confirmar(ev):
+        def _remover() -> None:
             recuperacao_service.remover(item["id"])
-            page.pop_dialog()
-            snack(page, "Endereço removido.", ft.Colors.ORANGE_600)
+            snack(page, "Endereço removido.", tom="warning")
             recarregar()
 
-        dialog = ft.AlertDialog(
-            title=ft.Text("Excluir endereço?"),
-            content=ft.Text(endereco),
-            actions=[
-                ft.TextButton(
-                    "Cancelar", on_click=lambda ev: page.pop_dialog()
-                ),
-                ft.Button("Excluir", on_click=confirmar),
-            ],
+        confirmar_exclusao(
+            page,
+            "Excluir endereço?",
+            endereco,
+            _remover,
         )
-        page.show_dialog(dialog)
 
     def botao_status(valor: str, label: str, icone: str) -> ft.TextButton:
         ativo = valor == status
+        tom_btn = TOM_STATUS.get(valor, "neutro")
+        fundo_suave, cor_txt_suave = par_suave_do_tom(page, tom_btn)
         return ft.TextButton(
             label,
             icon=icone,
+            height=ALTURA_TOQUE_MIN,
             on_click=lambda e, v=valor: mudar_status(v),
             style=ft.ButtonStyle(
-                bgcolor=CORES_STATUS[valor] if ativo else FUNDO_INATIVO,
-                color=ft.Colors.WHITE if ativo else TEXTO_SECUNDARIO,
-                shape=ft.RoundedRectangleBorder(radius=8),
-                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
-                text_style=ft.TextStyle(size=12),
+                bgcolor=fundo_suave if ativo else t.surface_alt,
+                color=cor_txt_suave if ativo else t.text_muted,
+                side=ft.BorderSide(
+                    1, cor_txt_suave if ativo else t.border
+                ),
+                shape=ft.RoundedRectangleBorder(radius=RAIO_BOTAO),
+                padding=ft.Padding.symmetric(horizontal=SP_MD, vertical=SP_SM),
+                text_style=ft.TextStyle(
+                    size=FONT_LEGENDA,
+                    weight=ft.FontWeight.W_600 if ativo else ft.FontWeight.W_500,
+                ),
             ),
+        )
+
+    detalhes: list[ft.Control] = [
+        ft.Text(
+            endereco,
+            weight=ft.FontWeight.W_600,
+            size=FONT_CORPO,
+            color=t.text,
+        )
+    ]
+    if local_txt:
+        detalhes.append(
+            ft.Text(local_txt, size=FONT_LEGENDA, color=t.text_muted)
+        )
+    if item.get("observacao"):
+        detalhes.append(
+            ft.Text(
+                item["observacao"], size=FONT_LEGENDA, color=t.text_muted
+            )
         )
 
     return card(
@@ -431,55 +450,18 @@ def _item_recuperacao(page: ft.Page, item: dict, recarregar) -> ft.Control:
             [
                 ft.Row(
                     [
-                        ft.Column(
-                            [
-                                ft.Text(
-                                    endereco,
-                                    weight=ft.FontWeight.BOLD,
-                                    size=15,
-                                ),
-                                (
-                                    ft.Text(
-                                        local_txt,
-                                        size=12,
-                                        color=TEXTO_SECUNDARIO,
-                                    )
-                                    if local_txt
-                                    else ft.Container()
-                                ),
-                                (
-                                    ft.Text(
-                                        item.get("observacao") or "",
-                                        size=11,
-                                        color=TEXTO_SECUNDARIO,
-                                    )
-                                    if item.get("observacao")
-                                    else ft.Container()
-                                ),
-                            ],
-                            spacing=2,
-                            expand=True,
-                        ),
-                        ft.Container(
-                            content=ft.Text(
-                                LABEL_STATUS[status],
-                                size=11,
-                                color=ft.Colors.WHITE,
-                                weight=ft.FontWeight.W_600,
-                            ),
-                            padding=ft.Padding.symmetric(
-                                horizontal=10, vertical=4
-                            ),
-                            bgcolor=cor,
-                            border_radius=20,
-                        ),
-                        ft.IconButton(
-                            icon=ft.Icons.DELETE_OUTLINE,
-                            icon_color=ft.Colors.RED_400,
-                            on_click=excluir,
+                        ft.Column(detalhes, spacing=2, expand=True),
+                        chip_status(page, LABEL_STATUS[status], tom=tom),
+                        botao_icone(
+                            page,
+                            ft.Icons.DELETE_OUTLINE,
+                            excluir,
+                            tooltip="Excluir endereço",
+                            tom="danger",
                         ),
                     ],
-                    spacing=6,
+                    spacing=SP_SM,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
                 ft.Row(
                     [
@@ -494,10 +476,11 @@ def _item_recuperacao(page: ft.Page, item: dict, recarregar) -> ft.Control:
                             "recusado", "Recusado", ft.Icons.DO_NOT_DISTURB
                         ),
                     ],
-                    spacing=6,
+                    spacing=SP_SM,
                     wrap=True,
                 ),
             ],
-            spacing=8,
+            spacing=SP_SM,
         ),
+        padding=SP_MD,
     )

@@ -91,11 +91,56 @@ CREATE TABLE IF NOT EXISTS config (
     valor TEXT
 );
 
+-- NOVAS TABELAS DO BOLETIM
+CREATE TABLE IF NOT EXISTS boletim (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    data TEXT NOT NULL,
+    bairro_id INTEGER NOT NULL,
+    ciclo TEXT,
+    quarteirao_concluido TEXT,
+    criado_em TEXT NOT NULL,
+    FOREIGN KEY (bairro_id) REFERENCES bairro(id)
+);
+
+CREATE TABLE IF NOT EXISTS boletim_imoveis (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    boletim_id INTEGER NOT NULL,
+    quarteirao TEXT,
+    lado TEXT,
+    rua TEXT,
+    numero TEXT,
+    sequencia TEXT,
+    complemento TEXT,
+    tipo_imovel TEXT,
+    hora_entrada TEXT,
+    tipo_visita TEXT,
+    pendencia TEXT,
+    dep_a1 INTEGER DEFAULT 0,
+    dep_a2 INTEGER DEFAULT 0,
+    dep_b INTEGER DEFAULT 0,
+    dep_c INTEGER DEFAULT 0,
+    dep_d1 INTEGER DEFAULT 0,
+    dep_d2 INTEGER DEFAULT 0,
+    dep_e INTEGER DEFAULT 0,
+    amostra_inicio TEXT,
+    amostra_fim TEXT,
+    amostra_tubitos INTEGER DEFAULT 0,
+    dep_eliminados INTEGER DEFAULT 0,
+    imovel_tratado TEXT,
+    larvicida_tipo TEXT,
+    larvicida_gramas REAL DEFAULT 0,
+    larvicida_dep_tratados INTEGER DEFAULT 0,
+    observacoes TEXT,
+    criado_em TEXT NOT NULL,
+    FOREIGN KEY (boletim_id) REFERENCES boletim(id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_producao_data ON producao(data);
 CREATE INDEX IF NOT EXISTS idx_evento_data ON evento(data);
 CREATE INDEX IF NOT EXISTS idx_recuperacao_tr ON recuperacao(tr_id);
 CREATE INDEX IF NOT EXISTS idx_recuperacao_status ON recuperacao(tr_id, status);
 CREATE INDEX IF NOT EXISTS idx_bairro_ativo ON bairro(ativo);
+CREATE INDEX IF NOT EXISTS idx_boletim_data ON boletim(data);
 """
 
 MOTIVOS_PADRAO = (

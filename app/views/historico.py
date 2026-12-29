@@ -6,7 +6,27 @@ from app.components.formularios import (
     criar_campos_producao,
     extrair_valores_producao,
 )
-from app.components.ui import campo_data_picker, cor_fundo_card, snack
+from app.components.tema import (
+    ALTURA_TOQUE_MIN,
+    FONT_CORPO,
+    FONT_LEGENDA,
+    RAIO_BOTAO,
+    SP_MD,
+    SP_SM,
+    SP_XS,
+    fmt_num,
+    plural,
+    tokens,
+)
+from app.components.ui import (
+    botao_primario,
+    campo_data_picker,
+    card,
+    container_tela,
+    divisor,
+    snack,
+    subtitulo_tela,
+)
 from app.services import (
     atividade_service,
     bairro_service,
@@ -24,19 +44,20 @@ from app.views.historico_semanal import criar_item_producao, montar_visao_semana
 
 
 def build(page: ft.Page) -> ft.Control:
+    t = tokens(page)
     hoje = date.today()
     todos = tr_service.listar_todos_trs()
     modo_visao = {"valor": "diario"}
 
     if not todos:
-        return ft.Container(
-            padding=20,
-            content=ft.Text("Nenhum TR cadastrado."),
+        return container_tela(
+            page,
+            [ft.Text("Nenhum TR cadastrado.", size=FONT_CORPO, color=t.text_muted)],
         )
 
     trs_por_ano: dict[int, list] = {}
-    for t in todos:
-        trs_por_ano.setdefault(t.ano, []).append(t)
+    for tr_item in todos:
+        trs_por_ano.setdefault(tr_item.ano, []).append(tr_item)
     for ano in trs_por_ano:
         trs_por_ano[ano].sort(key=lambda x: x.numero)
 
@@ -53,28 +74,30 @@ def build(page: ft.Page) -> ft.Control:
 
     def tr_selecionado():
         lista = trs_por_ano.get(estado["ano"], [])
-        return next((t for t in lista if t.numero == estado["numero"]), None)
+        return next((item for item in lista if item.numero == estado["numero"]), None)
 
-    botoes_visao = ft.Row(spacing=6)
+    botoes_visao = ft.Row(spacing=SP_SM)
 
     def montar_botoes_visao() -> None:
+        pal = tokens(page)
         botoes_visao.controls.clear()
         for valor, label in [("diario", "Diário"), ("semanal", "Semanal")]:
             ativo = modo_visao["valor"] == valor
             botoes_visao.controls.append(
                 ft.TextButton(
                     label,
+                    height=ALTURA_TOQUE_MIN,
+                    expand=True,
                     on_click=lambda e, v=valor: definir_visao(v),
                     style=ft.ButtonStyle(
-                        bgcolor=(
-                            ft.Colors.TEAL_700 if ativo else ft.Colors.GREY_100
-                        ),
-                        color=(
-                            ft.Colors.WHITE if ativo else ft.Colors.GREY_800
-                        ),
-                        shape=ft.RoundedRectangleBorder(radius=20),
-                        padding=ft.Padding.symmetric(
-                            horizontal=14, vertical=8
+                        bgcolor=pal.primary if ativo else pal.surface_alt,
+                        color=pal.on_primary if ativo else pal.text,
+                        side=None if ativo else ft.BorderSide(1, pal.border),
+                        shape=ft.RoundedRectangleBorder(radius=RAIO_BOTAO),
+                        padding=ft.Padding.symmetric(horizontal=SP_MD, vertical=SP_SM),
+                        text_style=ft.TextStyle(
+                            size=FONT_CORPO,
+                            weight=ft.FontWeight.W_600 if ativo else ft.FontWeight.W_500,
                         ),
                     ),
                 )
@@ -87,8 +110,8 @@ def build(page: ft.Page) -> ft.Control:
 
     montar_botoes_visao()
 
-    lista_widget = ft.Column(spacing=8)
-    total_lbl = ft.Text("", size=13, color=ft.Colors.GREY_500)
+    lista_widget = ft.Column(spacing=SP_SM)
+    total_lbl = subtitulo_tela(page, "")
 
     dropdown_ano = ft.Dropdown(
         label="Ano",
@@ -97,23 +120,23 @@ def build(page: ft.Page) -> ft.Control:
             for a in anos_disponiveis
         ],
         value=str(estado["ano"]),
-        width=140,
+        expand=True,
     )
 
     dropdown_numero = ft.Dropdown(
         label="TR",
         options=[],
         value=str(estado["numero"]),
-        width=140,
+        expand=True,
     )
 
     def atualizar_dropdown_numero() -> None:
         trs = trs_por_ano.get(estado["ano"], [])
         dropdown_numero.options = [
-            ft.dropdown.Option(key=str(t.numero), text=str(t.numero))
-            for t in trs
+            ft.dropdown.Option(key=str(item.numero), text=f"TR {item.numero}")
+            for item in trs
         ]
-        numeros = {t.numero for t in trs}
+        numeros = {item.numero for item in trs}
         if estado["numero"] not in numeros:
             estado["numero"] = trs[0].numero if trs else 1
         dropdown_numero.value = str(estado["numero"])
@@ -140,6 +163,7 @@ def build(page: ft.Page) -> ft.Control:
     atualizar_dropdown_numero()
 
     def recarregar() -> None:
+        pal = tokens(page)
         tr = tr_selecionado()
         lista_widget.controls.clear()
         montar_botoes_visao()
@@ -151,26 +175,26 @@ def build(page: ft.Page) -> ft.Control:
         producoes = producao_service.listar_producoes_do_tr(tr.id)
         soma = sum(p["quantidade"] for p in producoes)
         total_lbl.value = (
-            f"TR {tr.numero} — {para_br(tr.data_inicio)} a {para_br(tr.data_fim)}: "
-            f"{soma} imóveis em {len(producoes)} dia(s)."
+            f"TR {tr.numero} · {para_br(tr.data_inicio)} a {para_br(tr.data_fim)} · "
+            f"{plural(soma, 'imóvel', 'imóveis')} em {plural(len(producoes), 'dia', 'dias')}"
         )
 
         if not producoes:
             lista_widget.controls.append(
                 ft.Text(
                     "Nenhuma produção registrada neste TR.",
-                    color=ft.Colors.GREY_500,
+                    size=FONT_CORPO,
+                    color=pal.text_muted,
                 )
             )
             return
 
-        # Pré-carrega mapa de todos os bairros (evita query N+1 e preserva inativos)
         bairros_map = {
             b["id"]: b["nome"] for b in bairro_service.listar_todos()
         }
 
         if modo_visao["valor"] == "semanal":
-            montar_visao_semanal(producoes, bairros_map, lista_widget)
+            montar_visao_semanal(page, producoes, bairros_map, lista_widget)
         else:
             for p in producoes:
                 lista_widget.controls.append(
@@ -178,20 +202,18 @@ def build(page: ft.Page) -> ft.Control:
                 )
 
     def abrir_novo_lancamento(e) -> None:
+        pal = tokens(page)
         tr = tr_selecionado()
         if tr is None:
-            snack(page, "Nenhum TR selecionado.", ft.Colors.RED_500)
+            snack(page, "Nenhum TR selecionado.", tom="danger")
             return
         data_padrao = max(tr.data_inicio, min(hoje, tr.data_fim))
 
         campo_data, linha_data = campo_data_picker(page, data_padrao)
         bairros = bairro_service.listar_ativos()
         atividades = atividade_service.listar()
-        campos = criar_campos_producao(
-            page,
-            bairros, 
-            atividades)
-        erro = ft.Text("", color=ft.Colors.RED)
+        campos = criar_campos_producao(page, bairros, atividades)
+        erro = ft.Text("", size=FONT_LEGENDA, color=pal.danger)
 
         def salvar(ev) -> None:
             try:
@@ -233,7 +255,7 @@ def build(page: ft.Page) -> ft.Control:
             page.pop_dialog()
             snack(
                 page,
-                f"Lançado: {dados['quantidade']} imóveis em {para_br(d)}.",
+                f"Lançado: {plural(dados['quantidade'], 'imóvel', 'imóveis')} em {para_br(d)}.",
             )
             recarregar()
             page.update()
@@ -246,19 +268,22 @@ def build(page: ft.Page) -> ft.Control:
                     campos["qtd"],
                     campos["bairro_ui"],
                     campos["atividade"],
+                    campos["linha_contadores"],
                     campos["obs"],
                     erro,
-                    campos["linha_contadores"],
                 ],
                 tight=True,
-                spacing=10,
+                spacing=SP_MD,
                 width=360,
+                scroll=ft.ScrollMode.AUTO,
             ),
             actions=[
                 ft.TextButton(
-                    "Cancelar", on_click=lambda ev: page.pop_dialog()
+                    "Cancelar",
+                    height=ALTURA_TOQUE_MIN,
+                    on_click=lambda ev: page.pop_dialog(),
                 ),
-                ft.Button("Salvar", on_click=salvar),
+                botao_primario(page, "Salvar", on_click=salvar),
             ],
         )
         page.show_dialog(dialog)
@@ -276,9 +301,10 @@ def build(page: ft.Page) -> ft.Control:
         return producoes, eventos, bairros_por_id, nome
 
     async def exportar_pdf(e) -> None:
+        pal = tokens(page)
         tr = tr_selecionado()
         if tr is None:
-            snack(page, "Nenhum TR selecionado.", ft.Colors.RED_500)
+            snack(page, "Nenhum TR selecionado.", tom="danger")
             return
 
         producoes, eventos, bairros_por_id, nome = (
@@ -288,9 +314,9 @@ def build(page: ft.Page) -> ft.Control:
         resumo_txt = (
             f"TR {tr.numero}/{tr.ano}\n"
             f"Período: {para_br(tr.data_inicio)} a {para_br(tr.data_fim)}\n"
-            f"{len(producoes)} dia(s) com produção\n"
-            f"{total} imóveis no total\n"
-            f"{len(eventos)} evento(s) no período"
+            f"{plural(len(producoes), 'dia', 'dias')} com produção\n"
+            f"{plural(total, 'imóvel', 'imóveis')} no total\n"
+            f"{plural(len(eventos), 'evento', 'eventos')} no período"
         )
 
         async def _salvar():
@@ -303,7 +329,7 @@ def build(page: ft.Page) -> ft.Control:
                     ),
                 )
             except Exception as ex:
-                snack(page, f"Erro ao gerar PDF: {ex}", ft.Colors.RED_500)
+                snack(page, f"Erro ao gerar PDF: {ex}", tom="danger")
 
         def confirmar(ev):
             page.pop_dialog()
@@ -313,19 +339,20 @@ def build(page: ft.Page) -> ft.Control:
             title=ft.Text("Gerar PDF do Histórico?"),
             content=ft.Column(
                 [
-                    ft.Text("Confira antes de gerar:"),
-                    ft.Container(height=6),
-                    ft.Text(resumo_txt, size=12, color=ft.Colors.GREY_700),
+                    ft.Text("Confira antes de gerar:", size=FONT_CORPO),
+                    ft.Text(resumo_txt, size=FONT_LEGENDA, color=pal.text_muted),
                 ],
                 tight=True,
-                spacing=4,
+                spacing=SP_SM,
                 width=340,
             ),
             actions=[
                 ft.TextButton(
-                    "Cancelar", on_click=lambda ev: page.pop_dialog()
+                    "Cancelar",
+                    height=ALTURA_TOQUE_MIN,
+                    on_click=lambda ev: page.pop_dialog(),
                 ),
-                ft.Button("Gerar PDF", on_click=confirmar),
+                botao_primario(page, "Gerar PDF", on_click=confirmar),
             ],
         )
         page.show_dialog(dialog)
@@ -333,7 +360,7 @@ def build(page: ft.Page) -> ft.Control:
     async def compartilhar_pdf(e) -> None:
         tr = tr_selecionado()
         if tr is None:
-            snack(page, "Nenhum TR selecionado.", ft.Colors.RED_500)
+            snack(page, "Nenhum TR selecionado.", tom="danger")
             return
         try:
             producoes, eventos, bairros_por_id, nome = (
@@ -348,9 +375,10 @@ def build(page: ft.Page) -> ft.Control:
                 ),
             )
         except Exception as ex:
-            snack(page, f"Erro ao compartilhar: {ex}", ft.Colors.RED_500)
+            snack(page, f"Erro ao compartilhar: {ex}", tom="danger")
 
     def exportar_relatorio_anual(e) -> None:
+        pal = tokens(page)
         ano = estado["ano"]
 
         async def _salvar():
@@ -367,7 +395,7 @@ def build(page: ft.Page) -> ft.Control:
                     msg_sucesso="Relatório salvo em",
                 )
             except Exception as ex:
-                snack(page, f"Erro ao gerar relatório: {ex}", ft.Colors.RED_500)
+                snack(page, f"Erro ao gerar relatório: {ex}", tom="danger")
 
         def confirmar(ev):
             page.pop_dialog()
@@ -377,26 +405,28 @@ def build(page: ft.Page) -> ft.Control:
             title=ft.Text("Gerar Relatório Anual?"),
             content=ft.Column(
                 [
-                    ft.Text(f"Ano: {ano}"),
+                    ft.Text(f"Ano: {ano}", size=FONT_CORPO),
                     ft.Text(
-                        "Inclui todos os TRs, consolidado por bairro e por atividade."
+                        "Inclui todos os TRs, consolidado por bairro e por atividade.",
+                        size=FONT_CORPO,
                     ),
-                    ft.Container(height=6),
                     ft.Text(
                         "O PDF fica em paisagem e pode ter várias páginas.",
-                        size=11,
-                        color=ft.Colors.GREY_500,
+                        size=FONT_LEGENDA,
+                        color=pal.text_muted,
                     ),
                 ],
                 tight=True,
-                spacing=4,
+                spacing=SP_XS,
                 width=340,
             ),
             actions=[
                 ft.TextButton(
-                    "Cancelar", on_click=lambda ev: page.pop_dialog()
+                    "Cancelar",
+                    height=ALTURA_TOQUE_MIN,
+                    on_click=lambda ev: page.pop_dialog(),
                 ),
-                ft.Button("Gerar PDF", on_click=confirmar),
+                botao_primario(page, "Gerar PDF", on_click=confirmar),
             ],
         )
         page.show_dialog(dialog)
@@ -417,13 +447,10 @@ def build(page: ft.Page) -> ft.Control:
                 msg_sucesso="Relatório salvo em",
             )
         except Exception as ex:
-            snack(
-                page,
-                f"Erro ao compartilhar relatório: {ex}",
-                ft.Colors.RED_500,
-            )
+            snack(page, f"Erro ao compartilhar relatório: {ex}", tom="danger")
 
     async def importar_planilha(e) -> None:
+        pal = tokens(page)
         try:
             arquivos = await picker.pick_files(
                 dialog_title="Escolher planilha",
@@ -438,19 +465,19 @@ def build(page: ft.Page) -> ft.Control:
                 snack(
                     page,
                     "Nenhuma linha encontrada na planilha.",
-                    ft.Colors.ORANGE_600,
+                    tom="warning",
                 )
                 return
 
             preview = linhas[:5]
             preview_txt = "\n".join(
-                f"• {para_br(l['data'])}: {l['quantidade']} imóveis"
+                f"• {para_br(l['data'])}: {plural(l['quantidade'], 'imóvel', 'imóveis')}"
                 + (f" ({l['observacao']})" if l["observacao"] else "")
                 for l in preview
             )
             resto = len(linhas) - len(preview)
             if resto > 0:
-                preview_txt += f"\n... e mais {resto} lançamentos."
+                preview_txt += f"\n... e mais {plural(resto, 'lançamento', 'lançamentos')}."
 
             def confirmar(ev):
                 page.pop_dialog()
@@ -465,134 +492,146 @@ def build(page: ft.Page) -> ft.Control:
                     snack(
                         page,
                         "Importação concluída: " + ", ".join(partes) + ".",
-                        ft.Colors.GREEN_600,
+                        tom="success",
                     )
                     recarregar()
                     page.update()
                 except Exception as ex:
-                    snack(page, f"Erro ao importar: {ex}", ft.Colors.RED_500)
+                    snack(page, f"Erro ao importar: {ex}", tom="danger")
 
             dialog = ft.AlertDialog(
                 title=ft.Text("Importar planilha"),
                 content=ft.Column(
                     [
-                        ft.Text(f"Encontrados {len(linhas)} lançamentos."),
-                        ft.Container(height=4),
-                        ft.Text(preview_txt, size=12, color=ft.Colors.GREY_500),
-                        ft.Container(height=6),
+                        ft.Text(
+                            f"Encontrados {plural(len(linhas), 'lançamento', 'lançamentos')}.",
+                            size=FONT_CORPO,
+                        ),
+                        ft.Text(
+                            preview_txt,
+                            size=FONT_LEGENDA,
+                            color=pal.text_muted,
+                        ),
                         ft.Text(
                             "Datas que já existem no sistema serão sobrescritas. "
                             "A importação considera todos os TRs, não apenas o selecionado.",
-                            size=11,
-                            color=ft.Colors.ORANGE_700,
+                            size=FONT_LEGENDA,
+                            color=pal.warning,
                         ),
                     ],
                     tight=True,
-                    spacing=4,
-                    width=400,
+                    spacing=SP_SM,
+                    width=380,
                 ),
                 actions=[
                     ft.TextButton(
-                        "Cancelar", on_click=lambda ev: page.pop_dialog()
+                        "Cancelar",
+                        height=ALTURA_TOQUE_MIN,
+                        on_click=lambda ev: page.pop_dialog(),
                     ),
-                    ft.Button("Importar", on_click=confirmar),
+                    botao_primario(page, "Importar", on_click=confirmar),
                 ],
             )
             page.show_dialog(dialog)
 
         except import_service.ImportacaoErro as ex:
-            snack(page, f"Erro na planilha: {ex}", ft.Colors.RED_500)
+            snack(page, f"Erro na planilha: {ex}", tom="danger")
         except Exception as ex:
-            snack(page, f"Erro inesperado: {ex}", ft.Colors.RED_500)
+            snack(page, f"Erro inesperado: {ex}", tom="danger")
 
-    def _botao_acao(texto: str, icone: str, cor: str, handler) -> ft.Button:
-        return ft.Button(
-            texto,
-            icon=icone,
-            on_click=handler,
-            style=ft.ButtonStyle(
-                bgcolor=cor,
-                color=ft.Colors.WHITE,
-                shape=ft.RoundedRectangleBorder(radius=10),
+    menu_exportar = ft.PopupMenuButton(
+        tooltip="Exportar e importar",
+        content=ft.Container(
+            height=ALTURA_TOQUE_MIN,
+            padding=ft.Padding.symmetric(horizontal=SP_MD),
+            border_radius=RAIO_BOTAO,
+            bgcolor=t.surface,
+            border=ft.Border.all(1, t.border),
+            content=ft.Row(
+                [
+                    ft.Icon(ft.Icons.IOS_SHARE, size=18, color=t.text),
+                    ft.Text(
+                        "Exportar",
+                        size=FONT_CORPO,
+                        weight=ft.FontWeight.W_500,
+                        color=t.text,
+                    ),
+                    ft.Icon(
+                        ft.Icons.ARROW_DROP_DOWN, size=20, color=t.text_muted
+                    ),
+                ],
+                spacing=SP_XS,
+                tight=True,
             ),
-        )
+        ),
+        items=[
+            ft.PopupMenuItem(
+                icon=ft.Icons.PICTURE_AS_PDF_OUTLINED,
+                content="Exportar PDF do TR",
+                on_click=exportar_pdf,
+            ),
+            ft.PopupMenuItem(
+                icon=ft.Icons.SHARE_OUTLINED,
+                content="Compartilhar PDF do TR",
+                on_click=compartilhar_pdf,
+            ),
+            ft.PopupMenuItem(),
+            ft.PopupMenuItem(
+                icon=ft.Icons.ASSESSMENT_OUTLINED,
+                content="Relatório anual (PDF)",
+                on_click=exportar_relatorio_anual,
+            ),
+            ft.PopupMenuItem(
+                icon=ft.Icons.SHARE_OUTLINED,
+                content="Compartilhar relatório anual",
+                on_click=compartilhar_relatorio_anual,
+            ),
+            ft.PopupMenuItem(),
+            ft.PopupMenuItem(
+                icon=ft.Icons.UPLOAD_FILE_OUTLINED,
+                content="Importar planilha",
+                on_click=importar_planilha,
+            ),
+        ],
+    )
 
     recarregar()
 
-    secao_principal = ft.Container(
-        padding=16,
-        border_radius=12,
-        bgcolor=cor_fundo_card(page, "principal"),
-        content=ft.Column(
-            [
-                ft.Row([dropdown_ano, dropdown_numero], spacing=8),
-                total_lbl,
-                botoes_visao,
-                ft.Divider(),
-                ft.Row(
+    return container_tela(
+        page,
+        [
+            total_lbl,
+            card(
+                page,
+                ft.Column(
                     [
-                        _botao_acao(
-                            "Novo lançamento",
-                            ft.Icons.ADD,
-                            ft.Colors.TEAL_700,
-                            abrir_novo_lancamento,
-                        ),
-                        _botao_acao(
-                            "Exportar PDF",
-                            ft.Icons.PICTURE_AS_PDF,
-                            ft.Colors.GREY_800,
-                            exportar_pdf,
-                        ),
-                        _botao_acao(
-                            "Compartilhar PDF",
-                            ft.Icons.SHARE,
-                            ft.Colors.BLUE_700,
-                            compartilhar_pdf,
-                        ),
-                        _botao_acao(
-                            "Relatório anual",
-                            ft.Icons.ASSESSMENT,
-                            ft.Colors.PURPLE_700,
-                            exportar_relatorio_anual,
-                        ),
-                        _botao_acao(
-                            "Compartilhar relatório",
-                            ft.Icons.SHARE,
-                            ft.Colors.PURPLE_400,
-                            compartilhar_relatorio_anual,
-                        ),
-                        _botao_acao(
-                            "Importar planilha",
-                            ft.Icons.UPLOAD_FILE,
-                            ft.Colors.INDIGO_700,
-                            importar_planilha,
+                        ft.Row([dropdown_ano, dropdown_numero], spacing=SP_SM),
+                        botoes_visao,
+                        ft.Row(
+                            [
+                                botao_primario(
+                                    page,
+                                    "Novo lançamento",
+                                    on_click=abrir_novo_lancamento,
+                                    icone=ft.Icons.ADD,
+                                    expand=True,
+                                ),
+                                menu_exportar,
+                            ],
+                            spacing=SP_SM,
                         ),
                     ],
-                    spacing=8,
-                    wrap=True,
+                    spacing=SP_MD,
                 ),
-                ft.Container(height=8),
-                lista_widget,
-            ],
-            spacing=10,
-        ),
-    )
-
-    return ft.Column(
-        scroll=ft.ScrollMode.AUTO,
-        controls=[
-            ft.Container(
-                padding=20,
-                content=ft.Column(
+            ),
+            card(
+                page,
+                ft.Column(
                     [
-                        ft.Text(
-                            "Histórico", size=22, weight=ft.FontWeight.BOLD
-                        ),
-                        ft.Container(height=8),
-                        secao_principal,
+                        lista_widget,
                     ],
-                    spacing=0,
+                    spacing=SP_SM,
                 ),
-            )
+            ),
         ],
     )

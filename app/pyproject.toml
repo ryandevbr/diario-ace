@@ -1,6 +1,6 @@
 [project]
 name = "diario_ace"
-version = "3.0.0"
+version = "1.0.0"
 description = "Diário do Agente de Combate a Endemias"
 authors = [
     {name = "Ryan Lucas"}
@@ -11,6 +11,7 @@ dependencies = [
     "flet>=1.0.0",
     "reportlab>=4.0.0",
     "openpyxl>=3.1.0",
+    "certifi>=2025.6.15",
 ]
 
 [tool.flet]
@@ -20,6 +21,13 @@ company = "Ryan Lucas"
 copyright = "© 2026"
 app_id = "com.yferms.diarioace"
 build_number = 11
+
+[tool.flet.splash]
+color = "#0B6E5D"
+dark_color = "#121614"
+
+[tool.flet.android]
+adaptive_icon_background = "#0B6E5D"
 
 [tool.flet.app]
 

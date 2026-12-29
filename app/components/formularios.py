@@ -1,9 +1,20 @@
+import os
+import sys
 from typing import Any, Callable
 import flet as ft
-import os
+
+from app.components.tema import (
+    ALTURA_TOQUE_MIN,
+    FONT_LEGENDA,
+    FONT_SECAO,
+    SP_SM,
+    SP_XS,
+    fmt_num,
+    tokens,
+)
+from app.components.ui import botao_secundario, chip_status, snack
 from app.services import bairro_service
 from app.utils.share import compartilhar_arquivo
-import sys
 
 
 def criar_campos_producao(
@@ -41,32 +52,20 @@ def criar_campos_producao(
         value=bairro_padrao,
     )
 
-    # --- Lógica para salvar o bairro selecionado ---
-    def _bairro_alterado(e):
-        if dropdown_bairro.value and on_bairro_change:
-            on_bairro_change(int(dropdown_bairro.value))
-        _atualizar_estado_croqui(e) # Chama a atualização do botão do croqui
-
-    dropdown_bairro.on_select = _bairro_alterado
-    # ----------------------------------------------
-    
-    # --- Início da lógica do Croqui ---
-    btn_croqui = ft.Button(
-        "Abrir Croqui do Bairro",
-        icon=ft.Icons.MAP,
-        style=ft.ButtonStyle(
-            bgcolor=ft.Colors.ORANGE_600,
-            color=ft.Colors.WHITE,
-            shape=ft.RoundedRectangleBorder(radius=10),
-        ),
-        visible=False,
+    btn_croqui = botao_secundario(
+        page,
+        "Abrir croqui do bairro",
+        on_click=None,
+        icone=ft.Icons.MAP_OUTLINED,
     )
+    btn_croqui.visible = False
 
-    def _atualizar_estado_croqui(e=None):
+    def _atualizar_estado_croqui(e=None) -> None:
         val = dropdown_bairro.value
         if not val:
             btn_croqui.visible = False
-            if page: page.update()
+            if page:
+                page.update()
             return
 
         b_info = bairro_service.buscar_por_id(int(val))
@@ -74,22 +73,25 @@ def criar_campos_producao(
 
         if croqui_path and os.path.exists(croqui_path):
             btn_croqui.visible = True
-            
-            async def abrir_croqui(ev):
+
+            async def abrir_croqui(ev) -> None:
                 try:
                     if croqui_path.lower().endswith(".pdf"):
                         if sys.platform == "win32":
                             os.startfile(croqui_path)
                         else:
-                            from app.utils.share import compartilhar_arquivo
-                            await compartilhar_arquivo(page, croqui_path, "application/pdf", "Abrir Croqui")
+                            await compartilhar_arquivo(
+                                page,
+                                croqui_path,
+                                "application/pdf",
+                                "Abrir Croqui",
+                            )
                         return
 
-                    def fechar_img(e):
+                    def fechar_img(ev_f):
                         page.pop_dialog()
                         page.update()
 
-                    # InteractiveViewer permite zoom e pan na imagem
                     imagem_zoom = ft.InteractiveViewer(
                         content=ft.Image(
                             src=croqui_path,
@@ -101,60 +103,65 @@ def criar_campos_producao(
                         expand=True,
                     )
 
-                    # Usa AlertDialog (que possui on_dismiss) em vez de Container
                     dialog_img = ft.AlertDialog(
                         content_padding=0,
                         title_padding=0,
                         actions_padding=0,
                         inset_padding=0,
                         content=ft.Container(
-                            content=ft.Column([
-                                ft.Row([
-                                    ft.IconButton(
-                                        icon=ft.Icons.CLOSE,
-                                        icon_color=ft.Colors.WHITE,
-                                        on_click=fechar_img,
+                            content=ft.Column(
+                                [
+                                    ft.Row(
+                                        [
+                                            ft.IconButton(
+                                                icon=ft.Icons.CLOSE,
+                                                icon_color="#FFFFFF",
+                                                width=ALTURA_TOQUE_MIN,
+                                                height=ALTURA_TOQUE_MIN,
+                                                on_click=fechar_img,
+                                            ),
+                                            ft.Text(
+                                                f"Croqui — {b_info.get('nome', '')}",
+                                                size=FONT_SECAO,
+                                                weight=ft.FontWeight.W_600,
+                                                color="#FFFFFF",
+                                            ),
+                                        ],
+                                        spacing=SP_SM,
                                     ),
-                                    ft.Text(
-                                        f"Croqui - {b_info.get('nome', '')}",
-                                        size=16,
-                                        weight=ft.FontWeight.BOLD,
-                                        color=ft.Colors.WHITE,
-                                    ),
-                                ], spacing=10),
-                                imagem_zoom,
-                            ], expand=True),
-                            bgcolor=ft.Colors.BLACK,
+                                    imagem_zoom,
+                                ],
+                                expand=True,
+                            ),
+                            bgcolor="#000000",
                             expand=True,
-                            padding=10,
+                            padding=SP_SM,
                         ),
                     )
-
                     page.show_dialog(dialog_img)
                     page.update()
-
                 except Exception as ex:
-                    print(f"Erro ao abrir croqui: {ex}")
-                    from app.components.ui import snack
-                    snack(page, f"Erro ao abrir imagem: {ex}", ft.Colors.RED_500)
-            
+                    snack(page, f"Erro ao abrir croqui: {ex}", tom="danger")
+
             btn_croqui.on_click = abrir_croqui
         else:
             btn_croqui.visible = False
-            
-        if page: page.update()
-    
-    dropdown_bairro.on_select = _atualizar_estado_croqui
-    
-    # Executa uma vez na criação para checar se o bairro inicial já tem croqui
+
+        if page:
+            page.update()
+
+    def _bairro_alterado(e) -> None:
+        if dropdown_bairro.value and on_bairro_change:
+            on_bairro_change(int(dropdown_bairro.value))
+        _atualizar_estado_croqui(e)
+
+    dropdown_bairro.on_select = _bairro_alterado
     _atualizar_estado_croqui()
 
-    # Agrupamos o dropdown e o botão em uma coluna para facilitar o layout
     container_bairro = ft.Column(
         [dropdown_bairro, btn_croqui],
-        spacing=6
+        spacing=SP_SM,
     )
-    # --- Fim da lógica do Croqui ---
 
     dropdown_atividade = ft.Dropdown(
         label="Atividade",
@@ -165,19 +172,19 @@ def criar_campos_producao(
         label="Fechados",
         options=[ft.dropdown.Option(key=str(n), text=str(n)) for n in range(0, 31)],
         value=fechados_padrao,
-        width=100,
+        expand=True,
     )
     dropdown_resgatados = ft.Dropdown(
         label="Resgatados",
         options=[ft.dropdown.Option(key=str(n), text=str(n)) for n in range(0, 31)],
         value=resgatados_padrao,
-        width=100,
+        expand=True,
     )
     dropdown_recusados = ft.Dropdown(
         label="Recusados",
         options=[ft.dropdown.Option(key=str(n), text=str(n)) for n in range(0, 31)],
         value=recusados_padrao,
-        width=100,
+        expand=True,
     )
     campo_obs = ft.TextField(
         label="Observação (opcional)",
@@ -185,19 +192,20 @@ def criar_campos_producao(
     )
     linha_contadores = ft.Row(
         [dropdown_fechados, dropdown_resgatados, dropdown_recusados],
-        spacing=8,
+        spacing=SP_SM,
     )
 
     return {
         "qtd": dropdown_qtd,
-        "bairro": dropdown_bairro,       # Mantido para extrair_valores_producao funcionar
-        "bairro_ui": container_bairro,   # Novo: usado para exibir na tela (dropdown + botão)
+        "bairro": dropdown_bairro,
+        "bairro_ui": container_bairro,
         "atividade": dropdown_atividade,
         "fechados": dropdown_fechados,
         "resgatados": dropdown_resgatados,
         "recusados": dropdown_recusados,
         "obs": campo_obs,
         "linha_contadores": linha_contadores,
+        "atualizar_croqui": _atualizar_estado_croqui,
     }
 
 
@@ -236,8 +244,9 @@ def resumo_contadores_chips(
     produzido_hoje: int,
     totais: dict[str, Any],
     eficiencia_fn: Callable[[int, int, int], float],
+    page: ft.Page | None = None,
 ) -> ft.Control:
-    """Exibe chips de Fechados, Resgatados, Recusados e percentual de eficiência."""
+    """Exibe chips suaves de Fechados, Resgatados, Recusados e eficiência."""
     fechados = totais.get("fechados", 0) or 0
     resgatados = totais.get("resgatados", 0) or 0
     recusados = totais.get("recusados", 0) or 0
@@ -246,35 +255,41 @@ def resumo_contadores_chips(
         return ft.Container()
 
     efic = eficiencia_fn(produzido_hoje, fechados, recusados)
+    cor_texto = tokens(page).text_muted if page is not None else "#4F5753"
 
-    def _chip(label: str, valor: int, cor: str) -> ft.Container:
-        return ft.Container(
-            padding=ft.Padding.symmetric(horizontal=10, vertical=6),
-            bgcolor=cor,
-            border_radius=20,
-            content=ft.Text(
-                f"{label}: {valor}",
-                size=11,
-                color=ft.Colors.WHITE,
-                weight=ft.FontWeight.W_600,
+    if page is not None:
+        controles: list[ft.Control] = [
+            chip_status(page, f"Fechados: {fechados}", tom="danger"),
+            chip_status(page, f"Resgatados: {resgatados}", tom="success"),
+            chip_status(page, f"Recusados: {recusados}", tom="warning"),
+            ft.Text(
+                f"Eficiência: {fmt_num(efic, casas=1)}%",
+                size=FONT_LEGENDA,
+                color=cor_texto,
             ),
-        )
+        ]
+    else:
+        controles = [
+            ft.Text(
+                f"Fechados: {fechados} · Resgatados: {resgatados} · "
+                f"Recusados: {recusados} · Eficiência: {fmt_num(efic, casas=1)}%",
+                size=FONT_LEGENDA,
+                color=cor_texto,
+            )
+        ]
 
     return ft.Row(
-        [
-            _chip("Fechados", fechados, ft.Colors.RED_500),
-            _chip("Resgatados", resgatados, ft.Colors.GREEN_600),
-            _chip("Recusados", recusados, ft.Colors.ORANGE_700),
-            ft.Text(f"Eficiência: {efic:.1f}%", size=11, color=ft.Colors.GREY_500),
-        ],
-        spacing=6,
+        controles,
+        spacing=SP_SM,
         wrap=True,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
     )
 
 
 def resumo_contadores_texto(
     p: dict[str, Any],
     eficiencia_fn: Callable[[int, int, int], float],
+    page: ft.Page | None = None,
 ) -> ft.Control:
     """Exibe linha compacta de contadores para cards de histórico."""
     fechados = p.get("fechados", 0) or 0
@@ -285,13 +300,18 @@ def resumo_contadores_texto(
         return ft.Container()
 
     efic = eficiencia_fn(p.get("quantidade", 0) or 0, fechados, recusados)
+    cor_texto = tokens(page).text_muted if page is not None else "#4F5753"
     return ft.Text(
-        f"F: {fechados} · R: {resgatados} · Re: {recusados} · Efic: {efic:.0f}%",
-        size=11,
-        color=ft.Colors.GREY_500,
+        f"Fechados: {fechados} · Resgatados: {resgatados} · "
+        f"Recusados: {recusados} · Eficiência: {fmt_num(efic, casas=0)}%",
+        size=FONT_LEGENDA,
+        color=cor_texto,
     )
 
-def atualizar_valores_formulario(campos: dict[str, Any], valores: dict[str, Any]) -> None:
+
+def atualizar_valores_formulario(
+    campos: dict[str, Any], valores: dict[str, Any]
+) -> None:
     """Preenche os campos do formulário com os dados de um registro existente ou limpa."""
     campos["qtd"].value = str(valores.get("quantidade", 0) or 0)
     campos["atividade"].value = valores.get("atividade") or "Tratamento"

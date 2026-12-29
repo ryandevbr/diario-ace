@@ -1,7 +1,26 @@
 from datetime import date
 import flet as ft
 
-from app.components.ui import resolver_theme_mode, snack
+from app.components.tema import (
+    ALTURA_TOQUE_MIN,
+    FONT_CORPO,
+    RAIO_BOTAO,
+    SP_MD,
+    SP_SM,
+    TEMA_PADRAO,
+    resolver_theme_mode,
+    tokens,
+)
+from app.components.ui import (
+    botao_primario,
+    botao_secundario,
+    card,
+    container_tela,
+    snack,
+    subtitulo_tela,
+    texto_legenda,
+    titulo_secao,
+)
 from app.services import backup_service, config_service
 from app.utils.files import obter_file_picker
 from app.views.config_secoes import (
@@ -9,6 +28,12 @@ from app.views.config_secoes import (
     criar_secao_banco_horas,
     criar_secao_trs,
 )
+
+LABEL_TEMA = {
+    "light": "Claro",
+    "dark": "Escuro",
+    "system": "Sistema",
+}
 
 
 def build(page: ft.Page) -> ft.Control:
@@ -19,10 +44,11 @@ def build(page: ft.Page) -> ft.Control:
     secao_banco_horas, recarregar_bh = criar_secao_banco_horas(page, picker)
 
     # ============ SEÇÃO: Aparência ============
-    modo_atual = {"valor": config_service.obter("tema", "system")}
-    linha_botoes_tema = ft.Row(spacing=8, wrap=True)
+    modo_atual = {"valor": config_service.obter("tema", TEMA_PADRAO)}
+    linha_botoes_tema = ft.Row(spacing=SP_SM)
 
     def montar_botoes_tema() -> None:
+        t = tokens(page)
         linha_botoes_tema.controls.clear()
         for valor, label in [
             ("light", "Claro"),
@@ -33,17 +59,20 @@ def build(page: ft.Page) -> ft.Control:
             linha_botoes_tema.controls.append(
                 ft.TextButton(
                     label,
+                    height=ALTURA_TOQUE_MIN,
+                    expand=True,
                     on_click=lambda e, v=valor: mudar_tema(v),
                     style=ft.ButtonStyle(
-                        bgcolor=(
-                            ft.Colors.TEAL_700 if ativo else ft.Colors.GREY_100
-                        ),
-                        color=(
-                            ft.Colors.WHITE if ativo else ft.Colors.GREY_800
-                        ),
-                        shape=ft.RoundedRectangleBorder(radius=10),
+                        bgcolor=t.primary if ativo else t.surface_alt,
+                        color=t.on_primary if ativo else t.text,
+                        side=None if ativo else ft.BorderSide(1, t.border),
+                        shape=ft.RoundedRectangleBorder(radius=RAIO_BOTAO),
                         padding=ft.Padding.symmetric(
-                            horizontal=16, vertical=10
+                            horizontal=SP_MD, vertical=SP_SM
+                        ),
+                        text_style=ft.TextStyle(
+                            size=FONT_CORPO,
+                            weight=ft.FontWeight.W_600 if ativo else ft.FontWeight.W_500,
                         ),
                     ),
                 )
@@ -52,30 +81,34 @@ def build(page: ft.Page) -> ft.Control:
     def mudar_tema(novo_modo: str) -> None:
         config_service.definir("tema", novo_modo)
         modo_atual["valor"] = novo_modo
-        page.theme_mode = resolver_theme_mode(novo_modo)
-        montar_botoes_tema()
-        recarregar_bairros()
-        recarregar_bh()
-        snack(page, f"Tema alterado para {novo_modo}.")
-        page.update()
+        atualizar_global = getattr(page, "_atualizar_tema_global", None)
+        if callable(atualizar_global):
+            atualizar_global(novo_modo)
+        else:
+            page.theme_mode = resolver_theme_mode(novo_modo)
+            montar_botoes_tema()
+            recarregar_bairros()
+            recarregar_bh()
+            page.update()
+        snack(
+            page,
+            f"Tema alterado para {LABEL_TEMA.get(novo_modo, novo_modo)}.",
+        )
 
     montar_botoes_tema()
 
-    secao_aparencia = ft.Container(
-        padding=16,
-        border_radius=12,
-        bgcolor=ft.Colors.SURFACE,
-        content=ft.Column(
+    secao_aparencia = card(
+        page,
+        ft.Column(
             [
-                ft.Text("Aparência", size=16, weight=ft.FontWeight.BOLD),
-                ft.Text(
-                    "Escolha o tema do app.",
-                    size=12,
-                    color=ft.Colors.GREY_500,
+                titulo_secao(page, "Aparência"),
+                texto_legenda(
+                    page,
+                    "Tema claro é o padrão para melhor leitura sob sol.",
                 ),
                 linha_botoes_tema,
             ],
-            spacing=10,
+            spacing=SP_SM,
         ),
     )
 
@@ -89,12 +122,12 @@ def build(page: ft.Page) -> ft.Control:
                 allowed_extensions=["zip", "json"],
             )
             if not caminho:
-                snack(page, "Exportação cancelada.", ft.Colors.ORANGE_600)
+                snack(page, "Exportação cancelada.", tom="warning")
                 return
             backup_service.exportar_para_arquivo(caminho)
             snack(page, f"Backup (com croquis) salvo em: {caminho}")
         except Exception as ex:
-            snack(page, f"Erro ao exportar: {ex}", ft.Colors.RED_500)
+            snack(page, f"Erro ao exportar: {ex}", tom="danger")
 
     async def importar(e) -> None:
         try:
@@ -104,7 +137,7 @@ def build(page: ft.Page) -> ft.Control:
                 allowed_extensions=["zip", "json"],
             )
             if not arquivos:
-                snack(page, "Importação cancelada.", ft.Colors.ORANGE_600)
+                snack(page, "Importação cancelada.", tom="warning")
                 return
             resumo = backup_service.importar_de_arquivo(
                 arquivos[0].path, substituir=True
@@ -119,15 +152,20 @@ def build(page: ft.Page) -> ft.Control:
                 f"Importado: {resumo['tr']} TRs, {resumo['producao']} produções, "
                 f"{resumo['evento']} eventos{croquis_txt}.",
             )
-            modo_atual["valor"] = config_service.obter("tema", "system")
-            page.theme_mode = resolver_theme_mode(modo_atual["valor"])
-            montar_botoes_tema()
-            recarregar_trs()
-            recarregar_bairros()
-            recarregar_bh()
-            page.update()
+            novo_tema = config_service.obter("tema", TEMA_PADRAO)
+            atualizar_global = getattr(page, "_atualizar_tema_global", None)
+            if callable(atualizar_global):
+                atualizar_global(novo_tema)
+            else:
+                modo_atual["valor"] = novo_tema
+                page.theme_mode = resolver_theme_mode(novo_tema)
+                montar_botoes_tema()
+                recarregar_trs()
+                recarregar_bairros()
+                recarregar_bh()
+                page.update()
         except Exception as ex:
-            snack(page, f"Erro ao importar: {ex}", ft.Colors.RED_500)
+            snack(page, f"Erro ao importar: {ex}", tom="danger")
 
     def confirmar_importacao(e) -> None:
         dialog = ft.AlertDialog(
@@ -135,13 +173,17 @@ def build(page: ft.Page) -> ft.Control:
             content=ft.Text(
                 "Isso vai substituir TODOS os dados atuais e restaurar os croquis "
                 "dos bairros incluídos no arquivo (.zip ou .json). "
-                "Faça um backup antes, se quiser preservar o que já existe."
+                "Faça um backup antes, se quiser preservar o que já existe.",
+                size=FONT_CORPO,
             ),
             actions=[
                 ft.TextButton(
-                    "Cancelar", on_click=lambda ev: page.pop_dialog()
+                    "Cancelar",
+                    height=ALTURA_TOQUE_MIN,
+                    on_click=lambda ev: page.pop_dialog(),
                 ),
-                ft.Button(
+                botao_primario(
+                    page,
                     "Escolher arquivo",
                     on_click=lambda ev: (
                         page.pop_dialog(),
@@ -152,68 +194,49 @@ def build(page: ft.Page) -> ft.Control:
         )
         page.show_dialog(dialog)
 
-    secao_backup = ft.Container(
-        padding=16,
-        border_radius=12,
-        bgcolor=ft.Colors.SURFACE,
-        content=ft.Column(
+    secao_backup = card(
+        page,
+        ft.Column(
             [
-                ft.Text("Backup", size=16, weight=ft.FontWeight.BOLD),
-                ft.Text(
-                    "Exporte seus dados e os croquis (PDFs) dos bairros em um arquivo ZIP.",
-                    size=12,
-                    color=ft.Colors.GREY_500,
+                titulo_secao(page, "Backup"),
+                texto_legenda(
+                    page,
+                    "Exporte seus dados e os croquis dos bairros em um arquivo ZIP.",
                 ),
-                ft.Button(
-                    "Exportar backup",
-                    icon=ft.Icons.DOWNLOAD,
-                    on_click=exportar,
-                    style=ft.ButtonStyle(
-                        bgcolor=ft.Colors.TEAL_700,
-                        color=ft.Colors.WHITE,
-                        shape=ft.RoundedRectangleBorder(radius=10),
-                    ),
-                ),
-                ft.Button(
-                    "Importar backup",
-                    icon=ft.Icons.UPLOAD,
-                    on_click=confirmar_importacao,
-                    style=ft.ButtonStyle(
-                        bgcolor=ft.Colors.GREY_800,
-                        color=ft.Colors.WHITE,
-                        shape=ft.RoundedRectangleBorder(radius=10),
-                    ),
+                ft.Row(
+                    [
+                        botao_primario(
+                            page,
+                            "Exportar backup",
+                            icone=ft.Icons.DOWNLOAD_OUTLINED,
+                            on_click=exportar,
+                            expand=True,
+                        ),
+                        botao_secundario(
+                            page,
+                            "Importar",
+                            icone=ft.Icons.UPLOAD_OUTLINED,
+                            on_click=confirmar_importacao,
+                            expand=True,
+                        ),
+                    ],
+                    spacing=SP_SM,
                 ),
             ],
-            spacing=10,
+            spacing=SP_MD,
         ),
     )
 
-    return ft.Column(
-        scroll=ft.ScrollMode.AUTO,
-        controls=[
-            ft.Container(
-                padding=20,
-                content=ft.Column(
-                    [
-                        ft.Text(
-                            "Configurações",
-                            size=22,
-                            weight=ft.FontWeight.BOLD,
-                        ),
-                        ft.Container(height=8),
-                        secao_trs,
-                        ft.Container(height=12),
-                        secao_bairros,
-                        ft.Container(height=12),
-                        secao_banco_horas,
-                        ft.Container(height=12),
-                        secao_aparencia,
-                        ft.Container(height=12),
-                        secao_backup,
-                    ],
-                    spacing=0,
-                ),
-            )
+    return container_tela(
+        page,
+        [
+            subtitulo_tela(
+                page, "Gerencie TRs, bairros, banco de horas, tema e backup."
+            ),
+            secao_aparencia,
+            secao_backup,
+            secao_trs,
+            secao_bairros,
+            secao_banco_horas,
         ],
     )

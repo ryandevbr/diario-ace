@@ -6,7 +6,23 @@ from app.components.formularios import (
     extrair_valores_producao,
     resumo_contadores_texto,
 )
-from app.components.ui import cor_fundo_card, snack
+from app.components.tema import (
+    ALTURA_TOQUE_MIN,
+    FONT_CORPO,
+    FONT_LEGENDA,
+    SP_MD,
+    SP_XS,
+    fmt_num,
+    plural,
+    tokens,
+)
+from app.components.ui import (
+    botao_icone,
+    botao_primario,
+    confirmar_exclusao,
+    item_lista,
+    snack,
+)
 from app.services import atividade_service, bairro_service, producao_service
 from app.utils.datas import para_br
 
@@ -17,11 +33,13 @@ def criar_item_producao(
     bairros_map: dict[int, str],
     recarregar,
 ) -> ft.Control:
-    """Cria o card de um lançamento diário no Histórico."""
+    """Cria o item de um lançamento diário no Histórico."""
+    t = tokens(page)
     bairro_nome = (
         bairros_map.get(p["bairro_id"]) if p.get("bairro_id") else None
     )
     atividade = p.get("atividade")
+    data_br = para_br(date.fromisoformat(p["data"]))
 
     def abrir_edicao(e) -> None:
         bairros = bairro_service.listar_ativos()
@@ -33,7 +51,7 @@ def criar_item_producao(
             valores_iniciais=p,
             label_qtd="Quantidade",
         )
-        erro = ft.Text("", color=ft.Colors.RED)
+        erro = ft.Text("", size=FONT_LEGENDA, color=t.danger)
 
         def salvar(ev) -> None:
             try:
@@ -55,15 +73,12 @@ def criar_item_producao(
             )
 
             page.pop_dialog()
-            snack(
-                page,
-                f"Lançamento de {para_br(date.fromisoformat(p['data']))} atualizado.",
-            )
+            snack(page, f"Lançamento de {data_br} atualizado.")
             recarregar()
             page.update()
 
         dialog = ft.AlertDialog(
-            title=ft.Text(f"Editar {para_br(date.fromisoformat(p['data']))}"),
+            title=ft.Text(f"Editar {data_br}"),
             content=ft.Column(
                 [
                     campos["bairro_ui"],
@@ -74,95 +89,76 @@ def criar_item_producao(
                     erro,
                 ],
                 tight=True,
-                spacing=10,
-                width=420,
+                spacing=SP_MD,
+                width=400,
+                scroll=ft.ScrollMode.AUTO,
             ),
             actions=[
                 ft.TextButton(
-                    "Cancelar", on_click=lambda ev: page.pop_dialog()
+                    "Cancelar",
+                    height=ALTURA_TOQUE_MIN,
+                    on_click=lambda ev: page.pop_dialog(),
                 ),
-                ft.Button("Salvar", on_click=salvar),
+                botao_primario(page, "Salvar", on_click=salvar),
             ],
         )
         page.show_dialog(dialog)
 
     def abrir_confirmacao(e) -> None:
-        def confirmar(ev):
+        def _excluir() -> None:
             producao_service.remover_producao(p["id"])
-            page.pop_dialog()
-            snack(
-                page,
-                f"Lançamento de {para_br(date.fromisoformat(p['data']))} removido.",
-                ft.Colors.ORANGE_600,
-            )
+            snack(page, f"Lançamento de {data_br} removido.", tom="warning")
             recarregar()
             page.update()
 
-        dialog = ft.AlertDialog(
-            title=ft.Text("Excluir lançamento?"),
-            content=ft.Text(
-                f"Produção de {para_br(date.fromisoformat(p['data']))} — "
-                f"{p['quantidade']} imóveis."
-            ),
-            actions=[
-                ft.TextButton(
-                    "Cancelar", on_click=lambda ev: page.pop_dialog()
-                ),
-                ft.Button("Excluir", on_click=confirmar),
-            ],
+        confirmar_exclusao(
+            page,
+            "Excluir lançamento?",
+            f"Produção de {data_br} — {plural(p['quantidade'], 'imóvel', 'imóveis')}.",
+            _excluir,
         )
-        page.show_dialog(dialog)
 
-    obs_txt = p.get("observacao") or ""
-    return ft.Container(
-        padding=12,
-        bgcolor=cor_fundo_card(page, "item"),
-        border=ft.Border.all(1, ft.Colors.GREY_600),
-        border_radius=10,
-        content=ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            controls=[
-                ft.Column(
-                    [
-                        ft.Text(
-                            para_br(date.fromisoformat(p["data"])),
-                            weight=ft.FontWeight.BOLD,
-                        ),
-                        ft.Text(
-                            f"{bairro_nome or '—'} · {atividade or '—'}",
-                            size=12,
-                            color=ft.Colors.GREY_500,
-                        ),
-                        ft.Text(f"{p['quantidade']} imóveis", size=13),
-                        resumo_contadores_texto(
-                            p, producao_service.eficiencia_simples
-                        ),
-                        (
-                            ft.Text(obs_txt, size=12, color=ft.Colors.GREY_500)
-                            if obs_txt
-                            else ft.Text("")
-                        ),
-                    ],
-                    spacing=2,
-                    expand=True,
-                ),
-                ft.Row(
-                    [
-                        ft.IconButton(
-                            icon=ft.Icons.EDIT_OUTLINED,
-                            icon_color=ft.Colors.BLUE_400,
-                            on_click=abrir_edicao,
-                        ),
-                        ft.IconButton(
-                            icon=ft.Icons.DELETE_OUTLINE,
-                            icon_color=ft.Colors.RED_400,
-                            on_click=abrir_confirmacao,
-                        ),
-                    ],
-                    spacing=0,
-                ),
-            ],
+    obs_txt = (p.get("observacao") or "").strip()
+    detalhes: list[ft.Control] = [
+        ft.Text(
+            f"{data_br} · {plural(p['quantidade'], 'imóvel', 'imóveis')}",
+            size=FONT_CORPO,
+            weight=ft.FontWeight.W_600,
+            color=t.text,
         ),
+        ft.Text(
+            f"{bairro_nome or '—'} · {atividade or '—'}",
+            size=FONT_LEGENDA,
+            color=t.text_muted,
+        ),
+    ]
+    contadores = resumo_contadores_texto(
+        p, producao_service.eficiencia_simples, page=page
+    )
+    if isinstance(contadores, ft.Text):
+        detalhes.append(contadores)
+    if obs_txt:
+        detalhes.append(ft.Text(obs_txt, size=FONT_LEGENDA, color=t.text_muted))
+
+    return item_lista(
+        page,
+        conteudo=ft.Column(detalhes, spacing=2),
+        acoes=[
+            botao_icone(
+                page,
+                ft.Icons.EDIT_OUTLINED,
+                abrir_edicao,
+                tooltip="Editar lançamento",
+                tom="neutro",
+            ),
+            botao_icone(
+                page,
+                ft.Icons.DELETE_OUTLINE,
+                abrir_confirmacao,
+                tooltip="Excluir lançamento",
+                tom="danger",
+            ),
+        ],
     )
 
 
@@ -174,17 +170,17 @@ def _iso_semana(d_str: str) -> tuple[int, int]:
 
 
 def montar_visao_semanal(
+    page: ft.Page,
     producoes: list[dict],
     bairros_map: dict[int, str],
     lista_widget: ft.Column,
 ) -> None:
     """Agrupa produções por semana ISO e adiciona cards semanais em lista_widget."""
+    t = tokens(page)
     semanas: dict[tuple[int, int], list[dict]] = {}
     for p in producoes:
         chave = _iso_semana(p["data"])
         semanas.setdefault(chave, []).append(p)
-
-    fundo_semana = getattr(ft.Colors, "SURFACE_VARIANT", ft.Colors.GREY_100)
 
     for chave in sorted(semanas.keys(), reverse=True):
         itens = sorted(semanas[chave], key=lambda x: x["data"])
@@ -211,7 +207,7 @@ def montar_visao_semanal(
         ultima = max(i["data"] for i in itens)
         ano, num = chave
         titulo = (
-            f"Semana {num:02d}/{ano}  ·  "
+            f"Semana {num:02d}/{ano} · "
             f"{para_br(date.fromisoformat(primeira))} a "
             f"{para_br(date.fromisoformat(ultima))}"
         )
@@ -221,45 +217,47 @@ def montar_visao_semanal(
             linhas_extras.append(
                 ft.Text(
                     "Bairros: " + ", ".join(bairros_da_semana),
-                    size=11,
-                    color=ft.Colors.GREY_500,
+                    size=FONT_LEGENDA,
+                    color=t.text_muted,
                 )
             )
         if atividades_da_semana:
             linhas_extras.append(
                 ft.Text(
                     "Atividades: " + ", ".join(atividades_da_semana),
-                    size=11,
-                    color=ft.Colors.GREY_500,
+                    size=FONT_LEGENDA,
+                    color=t.text_muted,
                 )
             )
         if fechados or resgatados or recusados:
             linhas_extras.append(
                 ft.Text(
-                    f"F: {fechados} · R: {resgatados} · Re: {recusados} · "
-                    f"Eficiência: {efic:.0f}%",
-                    size=11,
-                    color=ft.Colors.GREY_500,
+                    f"Fechados: {fechados} · Resgatados: {resgatados} · "
+                    f"Recusados: {recusados} · Eficiência: {fmt_num(efic, casas=0)}%",
+                    size=FONT_LEGENDA,
+                    color=t.text_muted,
                 )
             )
 
         lista_widget.controls.append(
-            ft.Container(
-                padding=12,
-                bgcolor=fundo_semana,
-                border=ft.Border.all(1, ft.Colors.GREY_300),
-                border_radius=10,
-                content=ft.Column(
+            item_lista(
+                page,
+                conteudo=ft.Column(
                     [
-                        ft.Text(titulo, weight=ft.FontWeight.BOLD, size=13),
                         ft.Text(
-                            f"{total} imóveis em {dias_uteis} dia(s) de produção",
-                            size=13,
+                            titulo,
+                            weight=ft.FontWeight.W_600,
+                            size=FONT_CORPO,
+                            color=t.text,
+                        ),
+                        ft.Text(
+                            f"{plural(total, 'imóvel', 'imóveis')} em {plural(dias_uteis, 'dia', 'dias')} de produção",
+                            size=FONT_CORPO,
+                            color=t.text,
                         ),
                         *linhas_extras,
                     ],
-                    spacing=3,
+                    spacing=SP_XS,
                 ),
             )
         )
-

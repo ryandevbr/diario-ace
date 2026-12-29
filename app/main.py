@@ -4,13 +4,29 @@ import logging
 import os
 from pathlib import Path
 import sys
+import traceback
 from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import flet as ft
 
-from app.components.ui import resolver_theme_mode, snack
+from app.components.tema import (
+    ALTURA_TOQUE_MIN,
+    FONT_CORPO,
+    FONT_LEGENDA,
+    FONT_SECAO,
+    FONT_TITULO,
+    RAIO_BOTAO,
+    SP_LG,
+    SP_MD,
+    SP_SM,
+    SP_XS,
+    TEMA_PADRAO,
+    aplicar_tema_pagina,
+    tokens,
+)
+from app.components.ui import snack
 from app.database import init_db
 from app.services import (
     backup_service,
@@ -21,9 +37,19 @@ from app.services import (
     update_service,
 )
 from app.utils.share import compartilhar_arquivo
-from app.views import calendario, config, historico, hoje, meu_tr, recuperacao, calculadora
+from app.views import (
+    boletim,
+    calculadora,
+    calendario,
+    config,
+    historico,
+    hoje,
+    meu_tr,
+    recuperacao,
+)
 
 logger = logging.getLogger(__name__)
+
 
 def _obter_build_atual(padrao: int = 11) -> int:
     """Lê o build_number do pyproject.toml para manter sincronizado."""
@@ -45,6 +71,7 @@ MIME_APK = "application/vnd.android.package-archive"
 
 RENDERIZADORES_ABA = (
     hoje.build,
+    boletim.build,
     meu_tr.build,
     calendario.build,
     historico.build,
@@ -53,25 +80,32 @@ RENDERIZADORES_ABA = (
     config.build,
 )
 
+ABAS = (
+    (0, "Hoje", ft.Icons.TODAY_OUTLINED, ft.Icons.TODAY),
+    (1, "Boletim", ft.Icons.ASSIGNMENT_OUTLINED, ft.Icons.ASSIGNMENT),
+    (2, "Meu TR", ft.Icons.INSIGHTS_OUTLINED, ft.Icons.INSIGHTS),
+    (3, "Calendário", ft.Icons.CALENDAR_MONTH_OUTLINED, ft.Icons.CALENDAR_MONTH),
+    (4, "Histórico", ft.Icons.HISTORY_OUTLINED, ft.Icons.HISTORY),
+    (5, "Recuperação", ft.Icons.LOCATION_ON_OUTLINED, ft.Icons.LOCATION_ON),
+    (6, "Calc. Larvicida", ft.Icons.WATER_DROP_OUTLINED, ft.Icons.WATER_DROP),
+    (7, "Configurações", ft.Icons.SETTINGS_OUTLINED, ft.Icons.SETTINGS),
+)
 
-async def _abrir_instalador_apk(page: ft.Page, caminho_apk: str):
+
+async def _abrir_instalador_apk(page: ft.Page, caminho_apk: str) -> None:
     """Abre o instalador de pacotes do Android usando Share (FileProvider)."""
     try:
-        from app.utils.share import compartilhar_arquivo
-        
         ok = await compartilhar_arquivo(
-            page, 
-            caminho_apk, 
-            mime_type="application/vnd.android.package-archive",
-            texto="Instalar atualização do Diário ACE"
+            page,
+            caminho_apk,
+            mime_type=MIME_APK,
+            texto="Instalar atualização do Diário ACE",
         )
         if not ok:
-            from app.components.ui import snack
-            snack(page, "Não foi possível abrir o instalador.", ft.Colors.RED_500)
+            snack(page, "Não foi possível abrir o instalador.", tom="danger")
     except Exception as ex:
-        print(f"Erro ao abrir instalador: {ex}")
-        from app.components.ui import snack
-        snack(page, f"Erro: {ex}", ft.Colors.RED_500)
+        logger.warning("Erro ao abrir instalador: %s", ex)
+        snack(page, f"Erro: {ex}", tom="danger")
 
 
 def checar_atualizacao(page: ft.Page) -> None:
@@ -99,7 +133,7 @@ def checar_atualizacao(page: ft.Page) -> None:
         )
         texto_progresso = ft.Text(
             "Baixando atualização... Aguarde.",
-            size=13,
+            size=FONT_CORPO,
             text_align=ft.TextAlign.CENTER,
         )
 
@@ -112,7 +146,7 @@ def checar_atualizacao(page: ft.Page) -> None:
                     texto_progresso,
                 ],
                 tight=True,
-                spacing=14,
+                spacing=SP_LG,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             )
             page.update()
@@ -164,7 +198,7 @@ def checar_atualizacao(page: ft.Page) -> None:
                 snack(
                     page,
                     f"Erro ao baixar atualização: {ex}",
-                    ft.Colors.RED_500,
+                    tom="danger",
                 )
 
         dialog = ft.AlertDialog(
@@ -180,26 +214,16 @@ def checar_atualizacao(page: ft.Page) -> None:
     page.run_task(_executar_checagem)
 
 
-def main(page: ft.Page):
+def main(page: ft.Page) -> None:
     page.window.prevent_close = True
-    page.title = "Controle ACE"
+    page.title = "Diário ACE"
     page.padding = 0
 
     init_db()
     tr_service.seed_trs_do_ano(date.today().year)
 
-    modo_salvo = config_service.obter("tema", "system")
-    page.theme_mode = resolver_theme_mode(modo_salvo)
-
-    page.theme = ft.Theme(
-        color_scheme_seed=ft.Colors.TEAL,
-        color_scheme=ft.ColorScheme(
-            primary=ft.Colors.TEAL_700,
-            secondary=ft.Colors.AMBER_700,
-        ),
-        visual_density=ft.VisualDensity.COMFORTABLE,
-    )
-    page.dark_theme = ft.Theme(color_scheme_seed=ft.Colors.TEAL)
+    modo_salvo = config_service.obter("tema", TEMA_PADRAO)
+    aplicar_tema_pagina(page, modo_salvo)
 
     try:
         backup_service.fazer_backup_automatico()
@@ -207,41 +231,105 @@ def main(page: ft.Page):
         logger.warning("Backup automático falhou: %s", ex)
 
     body = ft.Container(expand=True)
-    header_bh = ft.Text("", size=11, color=ft.Colors.GREY_500)
-    
-    # Título que muda dinamicamente no cabeçalho
-    titulo_header = ft.Text(
-        "Diário ACE",
-        weight=ft.FontWeight.BOLD,
-        color=ft.Colors.TEAL_700,
-        size=16,
+    titulo_appbar = ft.Text(
+        "Hoje",
+        size=FONT_TITULO,
+        weight=ft.FontWeight.W_600,
+    )
+    drawer_bh_valor = ft.Text("", size=FONT_CORPO, weight=ft.FontWeight.W_600)
+    drawer_bh_detalhe = ft.Text("", size=FONT_LEGENDA)
+    drawer_bh_box = ft.Container(visible=False)
+    drawer_titulo = ft.Text(
+        "Diário ACE", size=FONT_TITULO, weight=ft.FontWeight.W_600
+    )
+    drawer_subtitulo = ft.Text(
+        "Agente de Combate a Endemias", size=FONT_LEGENDA
+    )
+    btn_menu = ft.IconButton(
+        icon=ft.Icons.MENU,
+        width=ALTURA_TOQUE_MIN,
+        height=ALTURA_TOQUE_MIN,
+        tooltip="Abrir menu",
+    )
+    btn_sair = ft.TextButton(
+        "Sair do App",
+        icon=ft.Icons.LOGOUT,
+        height=ALTURA_TOQUE_MIN,
     )
 
-    # Lista de abas para o menu lateral
-    abas = [
-        (0, "Hoje", ft.Icons.TODAY),
-        (1, "Meu TR", ft.Icons.INSIGHTS),
-        (2, "Calendário", ft.Icons.CALENDAR_MONTH),
-        (3, "Histórico", ft.Icons.HISTORY),
-        (4, "Recuperação", ft.Icons.LOCATION_ON),
-        (5, "Calc. Larvicida", ft.Icons.WATER_DROP),
-        (6, "Configurações", ft.Icons.SETTINGS),
-    ]
-
     def atualizar_header_bh() -> None:
+        t = tokens(page)
         try:
             info = banco_horas_service.resumo_saldo()
             if info["horas"] == 0:
-                header_bh.value = ""
+                drawer_bh_box.visible = False
             else:
-                header_bh.value = (
-                    f"BH {info['sinal']}{info['hhmm']} ({info['dias']})"
-                )
+                drawer_bh_box.visible = True
+                cor = t.success if info["horas"] >= 0 else t.danger
+                drawer_bh_valor.value = f"{info['sinal']}{info['hhmm']}"
+                drawer_bh_valor.color = cor
+                drawer_bh_detalhe.value = f"Banco de horas · {info['dias']}"
+                drawer_bh_detalhe.color = t.text_muted
+                drawer_bh_box.bgcolor = t.surface_alt
+                drawer_bh_box.border = ft.Border.all(1, t.border)
         except Exception as ex:
-            logger.warning("Erro ao atualizar header BH: %s", ex)
-            header_bh.value = ""
+            logger.warning("Erro ao atualizar saldo BH: %s", ex)
+            drawer_bh_box.visible = False
 
     page._atualizar_header_bh = atualizar_header_bh
+
+    def aplicar_cores_chrome() -> None:
+        t = tokens(page)
+        page.bgcolor = t.bg
+        titulo_appbar.color = t.text
+        btn_menu.icon_color = t.primary
+        if page.appbar is not None:
+            page.appbar.bgcolor = t.surface
+            page.appbar.color = t.text
+        drawer_titulo.color = t.primary
+        drawer_subtitulo.color = t.text_muted
+        btn_sair.icon_color = t.danger
+        btn_sair.style = ft.ButtonStyle(color=t.danger)
+        if page.drawer is not None:
+            page.drawer.bgcolor = t.surface
+            page.drawer.indicator_color = t.primary_soft
+        atualizar_header_bh()
+
+    def _construir_view(construtor) -> ft.Control:
+        try:
+            return construtor(page)
+        except Exception as ex:
+            tb = traceback.format_exc()
+            print(tb, file=sys.stderr, flush=True)
+            logger.exception("Erro ao construir view: %s", ex)
+            t = tokens(page)
+            return ft.Container(
+                padding=SP_LG,
+                content=ft.Column(
+                    [
+                        ft.Text(
+                            "Erro ao carregar tela",
+                            size=FONT_SECAO,
+                            weight=ft.FontWeight.W_600,
+                            color=t.danger,
+                        ),
+                        ft.Text(
+                            str(ex),
+                            size=FONT_CORPO,
+                            color=t.text,
+                            selectable=True,
+                        ),
+                        ft.Text(
+                            tb,
+                            size=FONT_LEGENDA,
+                            color=t.text_muted,
+                            selectable=True,
+                        ),
+                    ],
+                    spacing=SP_SM,
+                    scroll=ft.ScrollMode.AUTO,
+                ),
+            )
 
     def _trocar_aba(idx: int) -> None:
         page._current_tab = idx
@@ -250,16 +338,25 @@ def main(page: ft.Page):
             if 0 <= idx < len(RENDERIZADORES_ABA)
             else config.build
         )
-        body.content = construtor(page)
-        
-        # Atualiza o título no cabeçalho com o nome da aba
-        for i, label, _ in abas:
+        aplicar_cores_chrome()
+        body.content = _construir_view(construtor)
+
+        for i, label, _, _ in ABAS:
             if i == idx:
-                titulo_header.value = label
+                titulo_appbar.value = label
                 break
 
-        atualizar_header_bh()
+        if page.drawer is not None:
+            page.drawer.selected_index = idx
+
         page.update()
+
+    def atualizar_tema_global(novo_modo: str) -> None:
+        aplicar_tema_pagina(page, novo_modo)
+        aplicar_cores_chrome()
+        _trocar_aba(getattr(page, "_current_tab", 0))
+
+    page._atualizar_tema_global = atualizar_tema_global
 
     def _valor_atual_hoje() -> int:
         dropdown = getattr(page, "_hoje_dropdown", None)
@@ -335,55 +432,6 @@ def main(page: ft.Page):
             lambda: page.window.destroy(),
         )
 
-    # --- Lógica do Menu Lateral (Drawer) ---
-    async def abrir_menu(e) -> None:
-        # A função correta na v1.0 é show_drawer()
-        await page.show_drawer()
-
-    async def selecionar_aba_menu(e) -> None:
-        # A função correta na v1.0 é close_drawer()
-        await page.close_drawer()
-        
-        idx = e.control.selected_index
-        atual = getattr(page, "_current_tab", 0)
-        if atual == 0 and idx != 0 and _tem_alteracao_nao_salva():
-            _pedir_confirmacao_troca_aba(idx)
-            return
-
-        _trocar_aba(idx)
-
-    page.drawer = ft.NavigationDrawer(
-        on_change=selecionar_aba_menu,
-        controls=[
-            ft.Container(
-                padding=20,
-                content=ft.Column([
-                    ft.Text("Diário ACE", size=20, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_700),
-                    ft.Text("Agente de Combate a Endemias", size=12, color=ft.Colors.GREY_500),
-                ], spacing=2)
-            ),
-            ft.Divider(),
-            *[
-                ft.NavigationDrawerDestination(
-                    icon=icone,
-                    label=label,
-                )
-                for _, label, icone in abas
-            ],
-            ft.Divider(),
-            ft.Container(
-                padding=10,
-                content=ft.TextButton(
-                    "Sair do App",
-                    icon=ft.Icons.LOGOUT,
-                    icon_color=ft.Colors.RED_500,
-                    style=ft.ButtonStyle(color=ft.Colors.RED_500),
-                    on_click=lambda e: _tentar_sair(),
-                )
-            )
-        ],
-    )
-
     def _pode_sair_do_app() -> bool:
         atual = getattr(page, "_current_tab", 0)
         if atual != 0:
@@ -399,6 +447,76 @@ def main(page: ft.Page):
         else:
             _pedir_confirmacao_fechar_app()
 
+    btn_sair.on_click = lambda e: _tentar_sair()
+
+    async def abrir_menu(e) -> None:
+        atualizar_header_bh()
+        await page.show_drawer()
+
+    btn_menu.on_click = abrir_menu
+
+    async def selecionar_aba_menu(e) -> None:
+        await page.close_drawer()
+
+        idx = e.control.selected_index
+        atual = getattr(page, "_current_tab", 0)
+        if atual == 0 and idx != 0 and _tem_alteracao_nao_salva():
+            _pedir_confirmacao_troca_aba(idx)
+            return
+
+        _trocar_aba(idx)
+
+    drawer_bh_box.padding = ft.Padding.symmetric(
+        horizontal=SP_MD, vertical=SP_SM
+    )
+    drawer_bh_box.margin = ft.Margin.symmetric(horizontal=SP_MD, vertical=SP_XS)
+    drawer_bh_box.border_radius = RAIO_BOTAO
+    drawer_bh_box.content = ft.Column(
+        [drawer_bh_detalhe, drawer_bh_valor],
+        spacing=2,
+    )
+
+    page.drawer = ft.NavigationDrawer(
+        selected_index=0,
+        on_change=selecionar_aba_menu,
+        controls=[
+            ft.Container(
+                padding=ft.Padding.only(
+                    left=SP_LG, right=SP_LG, top=SP_LG, bottom=SP_MD
+                ),
+                content=ft.Column(
+                    [drawer_titulo, drawer_subtitulo],
+                    spacing=SP_XS,
+                ),
+            ),
+            ft.Divider(height=1),
+            *[
+                ft.NavigationDrawerDestination(
+                    icon=icone,
+                    selected_icon=icone_sel,
+                    label=label,
+                )
+                for _, label, icone, icone_sel in ABAS
+            ],
+            ft.Divider(height=1),
+            drawer_bh_box,
+            ft.Container(
+                padding=ft.Padding.symmetric(horizontal=SP_MD, vertical=SP_XS),
+                content=btn_sair,
+            ),
+        ],
+    )
+
+    # AppBar nativa respeita automaticamente a barra de status (safe area) no Android
+    page.appbar = ft.AppBar(
+        leading=btn_menu,
+        leading_width=56,
+        title=titulo_appbar,
+        center_title=False,
+        elevation=0,
+        toolbar_height=56,
+    )
+
     def on_window_event(e) -> None:
         if e.data == "close":
             _tentar_sair()
@@ -409,50 +527,22 @@ def main(page: ft.Page):
         _pedir_confirmacao_fechar_app()
         return True
 
-    # Cabeçalho atualizado com o botão de Menu (hambúrguer)
-    header = ft.Container(
-        bgcolor=ft.Colors.SURFACE,
-        padding=ft.Padding.symmetric(horizontal=8, vertical=8),
-        content=ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            controls=[
-                ft.Row([
-                    ft.IconButton(
-                        icon=ft.Icons.MENU,
-                        icon_color=ft.Colors.TEAL_700,
-                        on_click=abrir_menu, # O Flet executa funções async automaticamente
-                    ),
-                    titulo_header,
-                ], spacing=0),
-                ft.Row(
-                    [
-                        header_bh,
-                    ],
-                    spacing=8,
-                ),
-            ],
-        ),
-    )
-
     page.window.on_event = on_window_event
     page.on_view_pop = on_view_pop
 
     # Inicializa a tela Hoje
     page._current_tab = 0
-    body.content = hoje.build(page)
-    titulo_header.value = "Hoje"
-    atualizar_header_bh()
+    aplicar_cores_chrome()
+    body.content = _construir_view(hoje.build)
+    titulo_appbar.value = "Hoje"
 
     checar_atualizacao(page)
 
     page.add(
-        ft.Column(
+        ft.SafeArea(
+            avoid_intrusions_top=False,
             expand=True,
-            spacing=0,
-            controls=[
-                header,
-                body,
-            ],
+            content=body,
         )
     )
 
