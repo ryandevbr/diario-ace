@@ -55,6 +55,23 @@ def test_meta_do_dia_meio_periodo():
     assert info["meta_hoje_min"] == 7  # ceil(100 / 7.5 * 0.5) = ceil(6.67) = 7
 
 
+def test_meta_do_dia_nao_encolhe_conforme_produz_hoje():
+    # Faltavam 100 em 2 dias úteis (09 e 10/09/2026) -> meta do dia = 50.
+    # Depois de produzir 25 hoje, a meta do dia continua 50 e faltam 25.
+    tr = TR(1, 2026, 5, date(2026, 9, 1), date(2026, 9, 10), 800, 1000)
+    info = meta_do_dia(
+        tr,
+        realizado=725,
+        eventos=[],
+        hoje=date(2026, 9, 9),
+        produzido_hoje=25,
+    )
+    assert info["capacidade"] == 2.0
+    assert info["meta_hoje_min"] == 50
+    assert info["faltam_hoje_min"] == 25
+    assert info["falta_min"] == 75
+
+
 if __name__ == "__main__":
     test_peso_dia_sem_evento()
     test_peso_dia_fim_de_semana()

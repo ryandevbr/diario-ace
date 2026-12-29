@@ -280,12 +280,13 @@ def build(page: ft.Page) -> ft.Control:
 
         eventos = evento_service.listar_eventos(tr.data_inicio, tr.data_fim)
         realizado = producao_service.total_realizado(tr.id)
-        info = meta_do_dia(tr, realizado, eventos, hoje)
-
         producoes_hoje = producao_service.listar_producoes_do_dia(hoje)
 
         produzido_hoje = sum(
             int(p.get("quantidade", 0) or 0) for p in producoes_hoje
+        )
+        info = meta_do_dia(
+            tr, realizado, eventos, hoje, produzido_hoje=produzido_hoje
         )
         totais_hoje = {
             "quantidade": produzido_hoje,
@@ -296,8 +297,8 @@ def build(page: ft.Page) -> ft.Control:
 
         meta_min = int(round(info["meta_hoje_min"] or 0))
         meta_max = int(round(info["meta_hoje_max"] or 0))
-        faltam_min = max(0, meta_min - produzido_hoje)
-        faltam_max = max(0, meta_max - produzido_hoje)
+        faltam_min = int(info.get("faltam_hoje_min", max(0, meta_min - produzido_hoje)))
+        faltam_max = int(info.get("faltam_hoje_max", max(0, meta_max - produzido_hoje)))
 
         if produzido_hoje >= meta_max and meta_max > 0:
             cor_meta = t.success

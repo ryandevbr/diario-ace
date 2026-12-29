@@ -55,19 +55,36 @@ def meta_do_dia(
     realizado: int,
     eventos: list[Evento],
     hoje: date,
+    produzido_hoje: int = 0,
 ) -> dict:
-    info = calcular_metas(tr, realizado, eventos, hoje)
+    """Calcula a meta fixa do dia usando o realizado até ontem, sem encolher ao produzir hoje."""
+    realizado_ate_ontem = max(0, realizado - max(0, produzido_hoje))
+    info_dia = calcular_metas(tr, realizado_ate_ontem, eventos, hoje)
+    falta_min_atual = max(0, tr.meta_min - realizado)
+    falta_max_atual = max(0, tr.meta_max - realizado)
     peso = peso_dia(hoje, eventos)
-    if info["meta_diaria_min"] is None:
+
+    if info_dia["meta_diaria_min"] is None:
         return {
-            **info,
+            **info_dia,
+            "falta_min": falta_min_atual,
+            "falta_max": falta_max_atual,
             "peso_hoje": peso,
             "meta_hoje_min": None,
             "meta_hoje_max": None,
+            "faltam_hoje_min": 0,
+            "faltam_hoje_max": 0,
         }
+
+    meta_hoje_min = math.ceil(info_dia["meta_diaria_min"] * peso)
+    meta_hoje_max = math.ceil(info_dia["meta_diaria_max"] * peso)
     return {
-        **info,
+        **info_dia,
+        "falta_min": falta_min_atual,
+        "falta_max": falta_max_atual,
         "peso_hoje": peso,
-        "meta_hoje_min": math.ceil(info["meta_diaria_min"] * peso),
-        "meta_hoje_max": math.ceil(info["meta_diaria_max"] * peso),
+        "meta_hoje_min": meta_hoje_min,
+        "meta_hoje_max": meta_hoje_max,
+        "faltam_hoje_min": max(0, meta_hoje_min - max(0, produzido_hoje)),
+        "faltam_hoje_max": max(0, meta_hoje_max - max(0, produzido_hoje)),
     }
