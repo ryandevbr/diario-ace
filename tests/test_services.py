@@ -444,3 +444,27 @@ def test_update_service_rejeita_html_e_apaga_arquivo_invalido(
         )
 
     assert not destino.exists()
+
+
+def test_dependencias_unificadas_e_fixadas() -> None:
+    import tomllib
+
+    raiz = Path(__file__).resolve().parent.parent
+    pyproject = tomllib.loads(
+        (raiz / "app" / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    deps_toml = pyproject["project"]["dependencies"]
+    deps_req = [
+        linha.strip()
+        for linha in (raiz / "requirements.txt")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if linha.strip() and not linha.strip().startswith("#")
+    ]
+
+    assert deps_toml == deps_req
+    assert any(d.startswith("certifi==") for d in deps_toml)
+    assert any(d.startswith("flet==") for d in deps_toml)
+    for dep in deps_toml:
+        assert "==" in dep
+        assert '"' not in dep and "," not in dep
