@@ -69,6 +69,13 @@ TITULOS_ETAPA = {
 ALTURA_ITEM_LISTA = 56
 
 
+def normalizar_entrada_numerica(texto: str) -> str:
+    """Remove zeros à esquerda durante a digitação (ex.: '05' -> '5', '00' -> '0')."""
+    if texto.isdigit() and len(texto) > 1:
+        return texto.lstrip("0") or "0"
+    return texto
+
+
 def ordenar_bairros_por_uso(
     bairros: list[dict], recentes: list[int]
 ) -> list[dict]:
@@ -1060,17 +1067,51 @@ class FluxoProducaoController:
         autofocus: bool = False,
     ) -> ft.Control:
         t = tokens(self.page)
+        valor_inicial = self.numeros.get(chave, "0")
+
+        def ao_focar(e) -> None:
+            atual = campo.value or ""
+            campo.selection = ft.TextSelection(
+                base_offset=0, extent_offset=len(atual)
+            )
+            self.page.update()
+
+        def ao_mudar(e) -> None:
+            bruto = e.control.value or ""
+            normalizado = normalizar_entrada_numerica(bruto)
+            self.numeros[chave] = normalizado
+            if normalizado != bruto:
+                campo.value = normalizado
+                campo.selection = ft.TextSelection(
+                    base_offset=len(normalizado),
+                    extent_offset=len(normalizado),
+                )
+                self.page.update()
+
+        def ao_sair(e) -> None:
+            if (campo.value or "").strip() == "":
+                campo.value = "0"
+                self.numeros[chave] = "0"
+                self.page.update()
+
         campo = ft.TextField(
             label=label,
-            value=self.numeros.get(chave, "0"),
+            value=valor_inicial,
             keyboard_type=ft.KeyboardType.NUMBER,
             text_align=ft.TextAlign.CENTER,
             autofocus=autofocus,
+            selection=(
+                ft.TextSelection(
+                    base_offset=0, extent_offset=len(valor_inicial)
+                )
+                if autofocus
+                else None
+            ),
             text_size=FONT_TITULO,
             expand=True,
-            on_change=lambda e: self.numeros.__setitem__(
-                chave, e.control.value or ""
-            ),
+            on_focus=ao_focar,
+            on_change=ao_mudar,
+            on_blur=ao_sair,
         )
         self._campos_etapa4[chave] = campo
 

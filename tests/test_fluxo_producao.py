@@ -8,6 +8,7 @@ import app.database as database
 from app.components.fluxo_producao import (
     FluxoProducaoController,
     abrir_fluxo_producao,
+    normalizar_entrada_numerica,
     ordenar_atividades_por_uso,
     ordenar_bairros_por_uso,
 )
@@ -226,3 +227,59 @@ def test_ordenacao_inteligente_bairros_e_atividades() -> None:
     ativs = ["Tratamento", "Levantamento de Índice", "P.E. (Ponto Estratégico)"]
     ord_a = ordenar_atividades_por_uso(ativs, recentes=["P.E. (Ponto Estratégico)"])
     assert ord_a[0] == "P.E. (Ponto Estratégico)"
+
+
+def test_etapa_4_seleciona_tudo_ao_focar_sem_zero_a_esquerda_e_vazio_volta_zero(
+    temp_db: Path,
+) -> None:
+    assert normalizar_entrada_numerica("05") == "5"
+    assert normalizar_entrada_numerica("00") == "0"
+    assert normalizar_entrada_numerica("007") == "7"
+    assert normalizar_entrada_numerica("") == ""
+
+    page, _ = _mock_page()
+    tr1 = tr_service.listar_trs(2026)[0]
+    b_id = bairro_service.criar("Centro")
+    bairro = bairro_service.buscar_por_id(b_id)
+    assert bairro is not None
+    dia = date(2026, 1, 18)
+
+    producao_service.registrar_producao(
+        dia, tr1.id, quantidade=18, bairro_id=b_id, atividade="Tratamento"
+    )
+
+    ctrl = FluxoProducaoController(page, hoje_ref=dia)
+    ctrl.abrir()
+    ctrl.escolher_data(dia)
+    ctrl.escolher_bairro(bairro)
+    ctrl.escolher_atividade("Tratamento")
+
+    campo_qtd = ctrl._campos_etapa4["quantidade"]
+    campo_fech = ctrl._campos_etapa4["fechados"]
+
+    # Campo inicial com autofocus já vem com o texto inteiro selecionado ("18")
+    assert campo_qtd.selection == ft.TextSelection(base_offset=0, extent_offset=2)
+
+    # Ao focar outro campo (ex.: "0" ou edição "25"), seleciona todo o conteúdo
+    campo_fech.value = "25"
+    campo_fech.on_focus(None)
+    assert campo_fech.selection == ft.TextSelection(base_offset=0, extent_offset=2)
+
+    # Digitar "05" remove zero à esquerda -> "5"
+    campo_fech.value = "05"
+    ev_change = MagicMock()
+    ev_change.control = campo_fech
+    campo_fech.on_change(ev_change)
+    assert campo_fech.value == "5"
+    assert ctrl.numeros["fechados"] == "5"
+
+    # Deixar vazio ao sair (blur) restaura "0" e salva como 0
+    campo_fech.value = ""
+    campo_fech.on_blur(None)
+    assert campo_fech.value == "0"
+    assert ctrl.numeros["fechados"] == "0"
+
+    assert ctrl.salvar() is True
+    salvo = producao_service.buscar_por_chave(dia, b_id, "Tratamento")
+    assert salvo is not None
+    assert salvo["fechados"] == 0
