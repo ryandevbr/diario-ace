@@ -430,6 +430,34 @@ def test_pdf_escapa_caracteres_especiais_e_relatorio_inclui_bairros_inativos(
     assert pdf_anual.exists() and pdf_anual.stat().st_size > 0
 
 
+def test_relatorio_agrupa_multiplos_registros_por_data(temp_db: Path) -> None:
+    tr1 = tr_service.listar_trs(2026)[0]
+    b1 = bairro_service.criar("Bairro Rel A")
+    b2 = bairro_service.criar("Bairro Rel B")
+    b3 = bairro_service.criar("Bairro Rel C")
+    dia = date(2026, 1, 26)
+
+    producao_service.registrar_producao(
+        dia, tr1.id, 10, bairro_id=b1, atividade="P.E. (Ponto Estratégico)"
+    )
+    producao_service.registrar_producao(
+        dia, tr1.id, 12, bairro_id=b2, atividade="P.E. (Ponto Estratégico)"
+    )
+    producao_service.registrar_producao(
+        dia, tr1.id, 8, bairro_id=b3, atividade="Tratamento"
+    )
+
+    dados = relatorio_service.dados_do_ano(2026)
+    tr_info = dados["trs"][0]
+    assert tr_info["dias_trabalhados"] == 1
+    assert tr_info["dias_registrados"] == 1
+    assert tr_info["dias_pe"] == 1
+    assert dados["dias_trabalhados_ano"] == 1
+    assert dados["dias_pe_ano"] == 1
+    assert dados["melhor_dia"] == {"data": dia.isoformat(), "quantidade": 30}
+    assert dados["media_diaria"] == 30.0
+
+
 class _FakeHttpResponse(io.BytesIO):
     def __init__(self, body: bytes, headers: dict[str, str] | None = None) -> None:
         super().__init__(body)

@@ -174,9 +174,10 @@ def build(page: ft.Page) -> ft.Control:
 
         producoes = producao_service.listar_producoes_do_tr(tr.id)
         soma = sum(p["quantidade"] for p in producoes)
+        dias_distintos = len({p["data"] for p in producoes})
         total_lbl.value = (
             f"TR {tr.numero} · {para_br(tr.data_inicio)} a {para_br(tr.data_fim)} · "
-            f"{plural(soma, 'imóvel', 'imóveis')} em {plural(len(producoes), 'dia', 'dias')}"
+            f"{plural(soma, 'imóvel', 'imóveis')} em {plural(dias_distintos, 'dia', 'dias')}"
         )
 
         if not producoes:

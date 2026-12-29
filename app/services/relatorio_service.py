@@ -20,13 +20,20 @@ def dados_do_ano(ano: int) -> dict:
         inicial = getattr(tr, "producao_inicial", 0) or 0
         total = total_diario + inicial
 
-        dias_trabalhados = sum(1 for p in producoes if p["quantidade"] > 0)
-        dias_registrados = len(producoes)
+        totais_por_data_tr: dict[str, int] = {}
+        for p in producoes:
+            dt = p["data"]
+            totais_por_data_tr[dt] = totais_por_data_tr.get(dt, 0) + p["quantidade"]
 
-        dias_pe = sum(
-            1
-            for p in producoes
-            if (p.get("atividade") or "") == "P.E. (Ponto Estratégico)"
+        dias_trabalhados = sum(1 for q in totais_por_data_tr.values() if q > 0)
+        dias_registrados = len(totais_por_data_tr)
+
+        dias_pe = len(
+            {
+                p["data"]
+                for p in producoes
+                if (p.get("atividade") or "") == "P.E. (Ponto Estratégico)"
+            }
         )
 
         observacoes = [
@@ -72,17 +79,28 @@ def dados_do_ano(ano: int) -> dict:
         for ev in r["eventos"]:
             contagem_eventos[ev.tipo] = contagem_eventos.get(ev.tipo, 0) + 1
 
-    todas_producoes = [
-        {"data": p["data"], "quantidade": p["quantidade"]}
-        for r in resultado_trs
-        for p in r["producoes"]
+    totais_por_data_ano: dict[str, int] = {}
+    for r in resultado_trs:
+        for p in r["producoes"]:
+            dt = p["data"]
+            totais_por_data_ano[dt] = (
+                totais_por_data_ano.get(dt, 0) + p["quantidade"]
+            )
+
+    dias_ano = [
+        {"data": dt, "quantidade": q} for dt, q in totais_por_data_ano.items()
     ]
+    dias_com_prod_ano = [d for d in dias_ano if d["quantidade"] > 0]
+    dias_trabalhados_ano = len(dias_com_prod_ano)
+
     melhor_dia = max(
-        todas_producoes, key=lambda x: x["quantidade"], default=None
+        dias_com_prod_ano or dias_ano,
+        key=lambda x: x["quantidade"],
+        default=None,
     )
     media_diaria = (
-        sum(p["quantidade"] for p in todas_producoes) / len(todas_producoes)
-        if todas_producoes
+        sum(d["quantidade"] for d in dias_com_prod_ano) / len(dias_com_prod_ano)
+        if dias_com_prod_ano
         else 0
     )
 

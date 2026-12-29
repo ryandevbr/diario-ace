@@ -162,8 +162,9 @@ def exportar_historico_pdf(
     inicial = getattr(tr, "producao_inicial", 0)
     total_geral = total + inicial
 
+    dias_distintos = len({_iso(p["data"]) for p in producoes})
     texto_resumo = (
-        f"Total lançado em <b>{len(producoes)}</b> dia(s): <b>{total}</b> imóveis."
+        f"Total lançado em <b>{dias_distintos}</b> dia(s): <b>{total}</b> imóveis."
     )
     if inicial:
         texto_resumo += f" Produção inicial: <b>{inicial}</b>."
@@ -310,10 +311,10 @@ def _secao_por_bairro(elementos: list, dados: dict, normal) -> None:
         for p in r["producoes"]:
             b = p.get("bairro_nome") or "—"
             if b not in contagem:
-                contagem[b] = {"total": 0, "dias": 0}
+                contagem[b] = {"total": 0, "dias": set()}
             contagem[b]["total"] += p["quantidade"]
             if p["quantidade"] > 0:
-                contagem[b]["dias"] += 1
+                contagem[b]["dias"].add(_iso(p["data"]))
 
     if not contagem:
         return
@@ -323,12 +324,13 @@ def _secao_por_bairro(elementos: list, dados: dict, normal) -> None:
     linhas: list[list] = [["Bairro", "Imóveis", "Dias com produção", "Média/dia"]]
     for bairro in sorted(contagem.keys()):
         info = contagem[bairro]
-        media = info["total"] / info["dias"] if info["dias"] else 0
+        qtd_dias = len(info["dias"])
+        media = info["total"] / qtd_dias if qtd_dias else 0
         linhas.append(
             [
                 _p(bairro, normal),
                 str(info["total"]),
-                str(info["dias"]),
+                str(qtd_dias),
                 f"{media:.1f}",
             ]
         )
@@ -345,11 +347,16 @@ def _secao_por_atividade(elementos: list, dados: dict, normal) -> None:
         for p in r["producoes"]:
             a = p.get("atividade") or "—"
             if a not in contagem:
-                contagem[a] = {"total": 0, "dias_prod": 0, "dias_reg": 0}
+                contagem[a] = {
+                    "total": 0,
+                    "dias_prod": set(),
+                    "dias_reg": set(),
+                }
+            dt = _iso(p["data"])
             contagem[a]["total"] += p["quantidade"]
-            contagem[a]["dias_reg"] += 1
+            contagem[a]["dias_reg"].add(dt)
             if p["quantidade"] > 0:
-                contagem[a]["dias_prod"] += 1
+                contagem[a]["dias_prod"].add(dt)
 
     if not contagem:
         return
@@ -367,13 +374,15 @@ def _secao_por_atividade(elementos: list, dados: dict, normal) -> None:
     ]
     for a in sorted(contagem.keys()):
         info = contagem[a]
-        media = info["total"] / info["dias_prod"] if info["dias_prod"] else 0
+        qtd_prod = len(info["dias_prod"])
+        qtd_reg = len(info["dias_reg"])
+        media = info["total"] / qtd_prod if qtd_prod else 0
         linhas.append(
             [
                 _p(a, normal),
                 str(info["total"]),
-                str(info["dias_prod"]),
-                str(info["dias_reg"]),
+                str(qtd_prod),
+                str(qtd_reg),
                 f"{media:.1f}",
             ]
         )
