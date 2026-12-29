@@ -360,3 +360,25 @@ def test_update_service_baixar_apk_em_chunks_e_destino_android(
     assert Path(caminho_final).read_bytes() == conteudo_apk
     assert len(progresso_chamadas) > 1
     assert progresso_chamadas[-1] == (len(conteudo_apk), len(conteudo_apk))
+
+
+def test_update_service_rejeita_html_e_apaga_arquivo_invalido(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destino = tmp_path / "update.apk"
+    html_fake = b"<!DOCTYPE html><html><body>Release v1.1</body></html>"
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=60, context=None: _FakeHttpResponse(
+            html_fake, headers={"Content-Length": str(len(html_fake))}
+        ),
+    )
+
+    with pytest.raises(ValueError, match="APK válido"):
+        update_service.baixar_apk(
+            "https://github.com/ryandevbr/diario-ace/releases/tag/v1.1",
+            str(destino),
+        )
+
+    assert not destino.exists()

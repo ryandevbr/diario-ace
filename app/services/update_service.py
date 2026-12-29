@@ -141,11 +141,16 @@ def baixar_apk(
             total = 0
 
         baixado = 0
+        cabecalho = bytearray()
         with open(destino_path, "wb") as arquivo:
             while True:
                 bloco = resp.read(chunk_size)
                 if not bloco:
                     break
+                if len(cabecalho) < 2:
+                    cabecalho.extend(bloco[: 2 - len(cabecalho)])
+                    if len(cabecalho) == 2 and bytes(cabecalho) != b"PK":
+                        break
                 arquivo.write(bloco)
                 baixado += len(bloco)
                 if on_progress is not None:
@@ -153,6 +158,15 @@ def baixar_apk(
                         on_progress(baixado, total)
                     except Exception:
                         pass
+
+    if bytes(cabecalho) != b"PK":
+        try:
+            destino_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise ValueError(
+            "Arquivo baixado não é um APK válido (assinatura ZIP/PK ausente)."
+        )
 
     return str(destino_path)
 
