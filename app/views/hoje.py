@@ -330,27 +330,53 @@ def build(page: ft.Page) -> ft.Control:
         )
 
         prod_bairro_inicial = next(
-            (p for p in producoes_hoje if p.get("bairro_id") == bairro_salvo_id),
+            (
+                p
+                for p in producoes_hoje
+                if p.get("bairro_id") == bairro_salvo_id
+            ),
             {},
         )
+        atividade_inicial = prod_bairro_inicial.get("atividade") or "Tratamento"
         valores_iniciais = (
             prod_bairro_inicial
             if prod_bairro_inicial
-            else {"quantidade": 0, "bairro_id": bairro_salvo_id}
+            else {
+                "quantidade": 0,
+                "bairro_id": bairro_salvo_id,
+                "atividade": atividade_inicial,
+            }
         )
 
-        def ao_mudar_bairro(b_id: int) -> None:
-            config_service.definir("ultimo_bairro_hoje", str(b_id))
+        def _carregar_registro_selecionado(
+            b_id: int | None, ativ: str | None
+        ) -> None:
+            ativ_chave = (ativ or "").strip()
             prod_existente = next(
-                (p for p in producoes_hoje if p.get("bairro_id") == b_id), {}
+                (
+                    p
+                    for p in producoes_hoje
+                    if p.get("bairro_id") == b_id
+                    and (p.get("atividade") or "").strip() == ativ_chave
+                ),
+                None,
             )
             if prod_existente:
                 atualizar_valores_formulario(campos, prod_existente)
             else:
                 atualizar_valores_formulario(
-                    campos, {"quantidade": 0, "bairro_id": b_id}
+                    campos,
+                    {
+                        "quantidade": 0,
+                        "bairro_id": b_id,
+                        "atividade": ativ or "Tratamento",
+                    },
                 )
             page.update()
+
+        def ao_mudar_bairro(b_id: int) -> None:
+            config_service.definir("ultimo_bairro_hoje", str(b_id))
+            _carregar_registro_selecionado(b_id, campos["atividade"].value)
 
         campos = criar_campos_producao(
             page,
@@ -359,6 +385,13 @@ def build(page: ft.Page) -> ft.Control:
             valores_iniciais=valores_iniciais,
             on_bairro_change=ao_mudar_bairro,
         )
+
+        def ao_mudar_atividade(e) -> None:
+            val_b = campos["bairro"].value
+            b_id = int(val_b) if val_b else None
+            _carregar_registro_selecionado(b_id, campos["atividade"].value)
+
+        campos["atividade"].on_select = ao_mudar_atividade
 
         def persistir_valores_atuais() -> int:
             dados = extrair_valores_producao(campos)
@@ -397,10 +430,12 @@ def build(page: ft.Page) -> ft.Control:
                 (b["nome"] for b in bairros if b["id"] == p.get("bairro_id")),
                 "Sem bairro",
             )
+            ativ_p = (p.get("atividade") or "").strip()
+            rotulo_b = f"{b_nome} ({ativ_p})" if ativ_p else b_nome
             qtd_p = int(p.get("quantidade", 0) or 0)
             lista_lancados.append(
                 ft.Text(
-                    f"• {b_nome}: {plural(qtd_p, 'imóvel', 'imóveis')}",
+                    f"• {rotulo_b}: {plural(qtd_p, 'imóvel', 'imóveis')}",
                     size=FONT_LEGENDA,
                     color=t.text_muted,
                 )

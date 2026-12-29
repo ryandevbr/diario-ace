@@ -320,6 +320,38 @@ def test_importacao_csv_multi_bairro_mesmo_dia(
     assert sum(r["quantidade"] for r in registros) == 32
 
 
+def test_producao_chave_data_bairro_atividade_permite_duas_atividades_e_atualiza_sem_duplicar(
+    temp_db: Path,
+) -> None:
+    tr1 = tr_service.listar_trs(2026)[0]
+    b_id = bairro_service.criar("Bairro Duas Atividades")
+    dia = date(2026, 1, 22)
+
+    producao_service.registrar_producao(
+        dia, tr1.id, quantidade=20, bairro_id=b_id, atividade="Tratamento"
+    )
+    producao_service.registrar_producao(
+        dia, tr1.id, quantidade=12, bairro_id=b_id, atividade="LIRAa"
+    )
+    regs = producao_service.listar_producoes_do_dia(dia)
+    assert len(regs) == 2
+    assert {r["atividade"]: r["quantidade"] for r in regs} == {
+        "Tratamento": 20,
+        "LIRAa": 12,
+    }
+
+    # Relançar a mesma combinação atualiza em vez de duplicar
+    producao_service.registrar_producao(
+        dia, tr1.id, quantidade=25, bairro_id=b_id, atividade="Tratamento"
+    )
+    regs_apos = producao_service.listar_producoes_do_dia(dia)
+    assert len(regs_apos) == 2
+    assert {r["atividade"]: r["quantidade"] for r in regs_apos} == {
+        "Tratamento": 25,
+        "LIRAa": 12,
+    }
+
+
 def test_pdf_escapa_caracteres_especiais_e_relatorio_inclui_bairros_inativos(
     temp_db: Path, tmp_path: Path
 ) -> None:

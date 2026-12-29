@@ -255,3 +255,21 @@ def init_db() -> None:
             "INSERT OR IGNORE INTO bairro (nome, ativo, criado_em) VALUES (?, 1, ?)",
             [(nome, agora) for nome in BAIRROS_PADRAO],
         )
+
+        # Deduplica eventual produção repetida na mesma chave antes de criar índice único
+        cur.execute(
+            """
+            DELETE FROM producao
+            WHERE id NOT IN (
+                SELECT MAX(id)
+                FROM producao
+                GROUP BY data, COALESCE(bairro_id, -1), COALESCE(atividade, '')
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_producao_data_bairro_atividade
+            ON producao(data, COALESCE(bairro_id, -1), COALESCE(atividade, ''))
+            """
+        )

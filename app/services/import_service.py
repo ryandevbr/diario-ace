@@ -197,16 +197,13 @@ def importar_linhas(linhas: list[dict]) -> dict:
                     bairros_cache[chave_b] = bairro_id
                     bairros_criados.add(nome_limpo)
 
-            if bairro_id is not None:
-                existente = cur.execute(
-                    "SELECT id FROM producao WHERE data=? AND bairro_id=?",
-                    (d.isoformat(), bairro_id),
-                ).fetchone()
-            else:
-                existente = cur.execute(
-                    "SELECT id FROM producao WHERE data=? AND bairro_id IS NULL",
-                    (d.isoformat(),),
-                ).fetchone()
+            bairro_chave = bairro_id if bairro_id is not None else -1
+            atividade_chave = (atividade or "").strip()
+            existente = cur.execute(
+                "SELECT id FROM producao "
+                "WHERE data=? AND COALESCE(bairro_id, -1)=? AND COALESCE(atividade, '')=?",
+                (d.isoformat(), bairro_chave, atividade_chave),
+            ).fetchone()
 
             if existente:
                 cur.execute(

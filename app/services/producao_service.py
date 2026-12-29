@@ -16,18 +16,15 @@ def registrar_producao(
     obs: str | None = None,
 ) -> None:
     agora = datetime.now().isoformat()
+    bairro_chave = bairro_id if bairro_id is not None else -1
+    atividade_chave = (atividade or "").strip()
     with db_session(commit=True) as conn:
-        # Busca especificamente por data + bairro
-        if bairro_id is not None:
-            existente = conn.execute(
-                "SELECT * FROM producao WHERE data=? AND bairro_id=?", 
-                (d.isoformat(), bairro_id)
-            ).fetchone()
-        else:
-            existente = conn.execute(
-                "SELECT * FROM producao WHERE data=? AND bairro_id IS NULL", 
-                (d.isoformat(),)
-            ).fetchone()
+        # Busca especificamente por data + bairro + atividade
+        existente = conn.execute(
+            "SELECT * FROM producao "
+            "WHERE data=? AND COALESCE(bairro_id, -1)=? AND COALESCE(atividade, '')=?",
+            (d.isoformat(), bairro_chave, atividade_chave),
+        ).fetchone()
 
         if existente:
             obs_final = obs if obs is not None else existente["observacao"]
