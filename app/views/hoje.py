@@ -5,6 +5,7 @@ import flet as ft
 from app.components.formularios import (
     atualizar_valores_formulario,
     criar_campos_producao,
+    criar_stepper_numerico,
     extrair_valores_producao,
     resumo_contadores_chips,
 )
@@ -689,7 +690,7 @@ def build(page: ft.Page) -> ft.Control:
                         titulo_secao(page, "Registrar produção"),
                         campos["bairro_ui"],
                         campos["atividade"],
-                        campos["qtd"],
+                        campos["qtd_ui"],
                         campos["linha_contadores"],
                         campos["obs"],
                         ft.Row(
@@ -740,20 +741,18 @@ def _card_faltantes(
             snack(page, "Sem TR cadastrado para essa data.", tom="danger")
             return
 
-        dropdown_qtd = ft.Dropdown(
-            label="Imóveis visitados",
-            options=[
-                ft.dropdown.Option(key=str(n), text=str(n))
-                for n in range(0, 41)
-            ],
-            value="0",
+        campo_qtd, linha_qtd = criar_stepper_numerico(
+            page, "Imóveis visitados", 0
         )
         campo_obs = ft.TextField(label="Observação (opcional)", value="")
 
         def salvar(ev) -> None:
             try:
-                qtd = int(dropdown_qtd.value or "0")
+                qtd = int((campo_qtd.value or "0").strip())
+                if qtd < 0:
+                    raise ValueError
             except ValueError:
+                snack(page, "Digite uma quantidade válida.", tom="danger")
                 return
             producao_service.registrar_producao(
                 d,
@@ -774,7 +773,7 @@ def _card_faltantes(
                 f"Registrar {para_br(d)} ({DIAS_SEMANA[d.weekday()]})"
             ),
             content=ft.Column(
-                [dropdown_qtd, campo_obs],
+                [linha_qtd, campo_obs],
                 tight=True,
                 spacing=SP_MD,
                 width=320,

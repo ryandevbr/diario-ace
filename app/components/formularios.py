@@ -12,9 +12,57 @@ from app.components.tema import (
     fmt_num,
     tokens,
 )
-from app.components.ui import botao_secundario, chip_status, snack
+from app.components.ui import botao_icone, botao_secundario, chip_status, snack
 from app.services import bairro_service
 from app.utils.share import compartilhar_arquivo
+
+
+def criar_stepper_numerico(
+    page: ft.Page,
+    label: str,
+    valor_inicial: int | str = 0,
+) -> tuple[ft.TextField, ft.Row]:
+    """Campo numérico sem teto artificial com botões -/+ (>=48dp) para lançamento rápido."""
+    campo = ft.TextField(
+        label=label,
+        value=str(valor_inicial),
+        keyboard_type=ft.KeyboardType.NUMBER,
+        text_align=ft.TextAlign.CENTER,
+        expand=True,
+    )
+
+    def _ajustar(delta: int) -> None:
+        try:
+            atual = int((campo.value or "0").strip())
+        except ValueError:
+            atual = 0
+        novo = max(0, atual + delta)
+        campo.value = str(novo)
+        if page:
+            page.update()
+
+    linha = ft.Row(
+        [
+            botao_icone(
+                page,
+                ft.Icons.REMOVE_CIRCLE_OUTLINE,
+                lambda e: _ajustar(-1),
+                tooltip="Diminuir 1",
+                tom="neutro",
+            ),
+            campo,
+            botao_icone(
+                page,
+                ft.Icons.ADD_CIRCLE_OUTLINE,
+                lambda e: _ajustar(1),
+                tooltip="Aumentar 1",
+                tom="primary",
+            ),
+        ],
+        spacing=SP_XS,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+    )
+    return campo, linha
 
 
 def criar_campos_producao(
@@ -39,11 +87,7 @@ def criar_campos_producao(
     recusados_padrao = str(valores.get("recusados", 0) or 0)
     obs_padrao = valores.get("observacao") or ""
 
-    dropdown_qtd = ft.Dropdown(
-        label=label_qtd,
-        options=[ft.dropdown.Option(key=str(n), text=str(n)) for n in range(0, 41)],
-        value=qtd_padrao,
-    )
+    campo_qtd, qtd_ui = criar_stepper_numerico(page, label_qtd, qtd_padrao)
     dropdown_bairro = ft.Dropdown(
         label="Bairro",
         options=[
@@ -168,22 +212,22 @@ def criar_campos_producao(
         options=[ft.dropdown.Option(key=a, text=a) for a in atividades],
         value=atividade_padrao,
     )
-    dropdown_fechados = ft.Dropdown(
+    campo_fechados = ft.TextField(
         label="Fechados",
-        options=[ft.dropdown.Option(key=str(n), text=str(n)) for n in range(0, 31)],
         value=fechados_padrao,
+        keyboard_type=ft.KeyboardType.NUMBER,
         expand=True,
     )
-    dropdown_resgatados = ft.Dropdown(
+    campo_resgatados = ft.TextField(
         label="Resgatados",
-        options=[ft.dropdown.Option(key=str(n), text=str(n)) for n in range(0, 31)],
         value=resgatados_padrao,
+        keyboard_type=ft.KeyboardType.NUMBER,
         expand=True,
     )
-    dropdown_recusados = ft.Dropdown(
+    campo_recusados = ft.TextField(
         label="Recusados",
-        options=[ft.dropdown.Option(key=str(n), text=str(n)) for n in range(0, 31)],
         value=recusados_padrao,
+        keyboard_type=ft.KeyboardType.NUMBER,
         expand=True,
     )
     campo_obs = ft.TextField(
@@ -191,18 +235,19 @@ def criar_campos_producao(
         value=obs_padrao,
     )
     linha_contadores = ft.Row(
-        [dropdown_fechados, dropdown_resgatados, dropdown_recusados],
+        [campo_fechados, campo_resgatados, campo_recusados],
         spacing=SP_SM,
     )
 
     return {
-        "qtd": dropdown_qtd,
+        "qtd": campo_qtd,
+        "qtd_ui": qtd_ui,
         "bairro": dropdown_bairro,
         "bairro_ui": container_bairro,
         "atividade": dropdown_atividade,
-        "fechados": dropdown_fechados,
-        "resgatados": dropdown_resgatados,
-        "recusados": dropdown_recusados,
+        "fechados": campo_fechados,
+        "resgatados": campo_resgatados,
+        "recusados": campo_recusados,
         "obs": campo_obs,
         "linha_contadores": linha_contadores,
         "atualizar_croqui": _atualizar_estado_croqui,

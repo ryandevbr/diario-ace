@@ -266,7 +266,7 @@ def build(page: ft.Page) -> ft.Control:
             content=ft.Column(
                 [
                     linha_data,
-                    campos["qtd"],
+                    campos["qtd_ui"],
                     campos["bairro_ui"],
                     campos["atividade"],
                     campos["linha_contadores"],

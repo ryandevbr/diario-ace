@@ -674,3 +674,57 @@ def test_hoje_avisa_antes_de_descartar_ao_trocar_bairro_atualiza_croqui_e_salva_
     reg_b2 = next(r for r in regs if r["bairro_id"] == b2)
     assert reg_b2["quantidade"] == 18
     assert reg_b2["observacao"] == "Rua principal concluída"
+
+
+def test_formulario_sem_teto_40_permite_registrar_e_reeditar_55_imoveis(
+    temp_db: Path,
+) -> None:
+    from unittest.mock import MagicMock
+    import flet as ft
+    from app.components.formularios import (
+        criar_campos_producao,
+        extrair_valores_producao,
+    )
+
+    tr1 = tr_service.listar_trs(2026)[0]
+    b_id = bairro_service.criar("Bairro Dia Forte")
+    dia = date(2026, 2, 3)
+
+    page = MagicMock()
+    page.theme_mode = ft.ThemeMode.LIGHT
+    page.platform_brightness = ft.Brightness.LIGHT
+    bairros = bairro_service.listar_ativos()
+    atividades = atividade_service.listar()
+
+    campos = criar_campos_producao(
+        page,
+        bairros,
+        atividades,
+        valores_iniciais={"bairro_id": b_id, "quantidade": 55, "fechados": 35},
+    )
+    assert campos["qtd"].value == "55"
+    assert campos["fechados"].value == "35"
+
+    dados = extrair_valores_producao(campos)
+    assert dados["quantidade"] == 55
+    assert dados["fechados"] == 35
+
+    producao_service.registrar_producao(
+        dia,
+        tr1.id,
+        dados["quantidade"],
+        bairro_id=b_id,
+        atividade=dados["atividade"],
+        fechados=dados["fechados"],
+    )
+    salvo = producao_service.listar_producoes_do_dia(dia)[0]
+    assert salvo["quantidade"] == 55
+    assert salvo["fechados"] == 35
+
+    # Reedita para 56 usando o botão '+' do stepper
+    campos_edicao = criar_campos_producao(
+        page, bairros, atividades, valores_iniciais=salvo
+    )
+    btn_mais = campos_edicao["qtd_ui"].controls[2]
+    btn_mais.on_click(None)
+    assert campos_edicao["qtd"].value == "56"

@@ -83,7 +83,7 @@ def criar_item_producao(
                 [
                     campos["bairro_ui"],
                     campos["atividade"],
-                    campos["qtd"],
+                    campos["qtd_ui"],
                     campos["linha_contadores"],
                     campos["obs"],
                     erro,
