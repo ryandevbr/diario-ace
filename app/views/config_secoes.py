@@ -309,6 +309,18 @@ def criar_secao_bairros(
         recarregar_bairros()
         page.update()
 
+    def carregar_timoteo(e) -> None:
+        inseridos = bairro_service.carregar_bairros_timoteo()
+        if inseridos > 0:
+            snack(
+                page,
+                f"{plural(inseridos, 'bairro', 'bairros')} de Timóteo carregados.",
+            )
+        else:
+            snack(page, "Os bairros de Timóteo já estavam cadastrados.")
+        recarregar_bairros()
+        page.update()
+
     recarregar_bairros()
 
     secao = card(
@@ -327,6 +339,17 @@ def criar_secao_bairros(
                         ),
                     ],
                     spacing=SP_SM,
+                ),
+                ft.Row(
+                    [
+                        botao_secundario(
+                            page,
+                            "Carregar bairros de Timóteo",
+                            icone=ft.Icons.LOCATION_CITY_OUTLINED,
+                            on_click=carregar_timoteo,
+                            expand=True,
+                        ),
+                    ]
                 ),
                 divisor(page),
                 lista_bairros,

@@ -250,12 +250,6 @@ def init_db() -> None:
                 "ALTER TABLE tr ADD COLUMN producao_inicial INTEGER NOT NULL DEFAULT 0"
             )
 
-        agora = datetime.now().isoformat()
-        cur.executemany(
-            "INSERT OR IGNORE INTO bairro (nome, ativo, criado_em) VALUES (?, 1, ?)",
-            [(nome, agora) for nome in BAIRROS_PADRAO],
-        )
-
         # Deduplica eventual produção repetida na mesma chave antes de criar índice único
         cur.execute(
             """

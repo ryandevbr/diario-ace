@@ -296,7 +296,17 @@ def test_backup_compatibilidade_v1_antigo(
     resumo = backup_service.importar_de_arquivo(arq, substituir=True)
     assert resumo["tr"] == 1
     assert producao_service.producao_do_dia(date(2026, 1, 5)) == 30
-    assert len(bairro_service.listar_ativos()) >= 17
+
+
+def test_bairros_iniciam_vazios_e_carregar_timoteo_e_opcional(
+    temp_db: Path,
+) -> None:
+    assert bairro_service.listar_ativos() == []
+    inseridos = bairro_service.carregar_bairros_timoteo()
+    assert inseridos == 17
+    assert len(bairro_service.listar_ativos()) == 17
+    # Chamar novamente não duplica
+    assert bairro_service.carregar_bairros_timoteo() == 0
 
 
 def test_banco_horas_parse_e_validacao(temp_db: Path) -> None:

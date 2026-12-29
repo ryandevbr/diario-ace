@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import sys
 
-from app.database import db_session, default_db_dir
+from app.database import BAIRROS_PADRAO, db_session, default_db_dir
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +79,22 @@ def obter_ou_criar(nome: str) -> int | None:
     if not nome or not nome.strip():
         return None
     return criar(nome)
+
+
+def carregar_bairros_timoteo() -> int:
+    """Carrega a lista padrão de bairros de Timóteo/MG de forma opcional.
+
+    Retorna quantos bairros novos foram inseridos.
+    """
+    agora = datetime.now().isoformat()
+    with db_session(commit=True) as conn:
+        antes = conn.execute("SELECT COUNT(*) FROM bairro").fetchone()[0]
+        conn.executemany(
+            "INSERT OR IGNORE INTO bairro (nome, ativo, criado_em) VALUES (?, 1, ?)",
+            [(nome, agora) for nome in BAIRROS_PADRAO],
+        )
+        depois = conn.execute("SELECT COUNT(*) FROM bairro").fetchone()[0]
+    return int(depois - antes)
 
 
 def renomear(bairro_id: int, novo_nome: str) -> None:
