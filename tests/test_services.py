@@ -155,6 +155,68 @@ def test_backup_automatico_zip_e_pasta_publica(
     assert (pasta_pub / "croquis" / f"croqui_{b_id}.pdf").exists()
 
 
+def test_backup_zip_inclui_e_restaura_croqui_imagem_jpg(
+    temp_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pasta_pub = tmp_path / "Documents" / "BackupACE"
+    pasta_pub.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(backup_service, "_pasta_backup_publica", lambda: pasta_pub)
+    monkeypatch.setattr(
+        bairro_service,
+        "obter_diretorio_croquis_publico",
+        lambda: pasta_pub / "croquis",
+    )
+
+    b_jpg = bairro_service.criar("Bairro Imagem JPG")
+    b_fantasma = bairro_service.criar("Bairro Sem Arquivo")
+
+    img_origem = tmp_path / "mapa.jpg"
+    conteudo_jpg = b"\xff\xd8\xff\xe0fake-jpeg-croqui"
+    img_origem.write_bytes(conteudo_jpg)
+    caminho_salvo = bairro_service.salvar_croqui(b_jpg, str(img_origem))
+    assert Path(caminho_salvo).name == f"croqui_{b_jpg}.jpg"
+
+    # Backup automático também sincroniza o JPG na pasta pública
+    caminho_auto = backup_service.fazer_backup_automatico()
+    assert caminho_auto is not None
+    assert (pasta_pub / "croquis" / f"croqui_{b_jpg}.jpg").exists()
+
+    # Exporta backup manual e confere o JPG no ZIP
+    arq_zip = tmp_path / "backup_img.zip"
+    backup_service.exportar_para_arquivo(arq_zip)
+    with zipfile.ZipFile(arq_zip, "r") as zf:
+        assert f"croquis/croqui_{b_jpg}.jpg" in zf.namelist()
+
+    # Simula backup com croqui_path apontando para arquivo inexistente em outro bairro
+    with zipfile.ZipFile(arq_zip, "r") as zf:
+        dados = json.loads(zf.read("dados.json").decode("utf-8"))
+    for b in dados["bairro"]:
+        if b["id"] == b_fantasma:
+            b["croqui_path"] = "/caminho/que/nao/existe.jpg"
+    arq_zip_2 = tmp_path / "backup_img_com_fantasma.zip"
+    with zipfile.ZipFile(arq_zip_2, "w") as zf:
+        zf.writestr("dados.json", json.dumps(dados))
+        zf.writestr(f"croquis/croqui_{b_jpg}.jpg", conteudo_jpg)
+
+    # Apaga o croqui antes de restaurar
+    bairro_service.remover_croqui(b_jpg)
+    assert not Path(caminho_salvo).exists()
+
+    resumo = backup_service.importar_de_arquivo(arq_zip_2, substituir=True)
+    assert resumo["croquis"] == 1
+    assert Path(caminho_salvo).exists()
+    assert Path(caminho_salvo).read_bytes() == conteudo_jpg
+
+    info_jpg = bairro_service.buscar_por_id(b_jpg)
+    assert info_jpg is not None
+    assert info_jpg["croqui_path"] == str(caminho_salvo)
+
+    # Bairro cujo arquivo não existe não deve receber croqui_path quebrado
+    info_fantasma = bairro_service.buscar_por_id(b_fantasma)
+    assert info_fantasma is not None
+    assert info_fantasma["croqui_path"] is None
+
+
 def test_backup_compatibilidade_v1_antigo(
     temp_db: Path, tmp_path: Path
 ) -> None:

@@ -14,6 +14,18 @@ logger = logging.getLogger(__name__)
 
 VERSAO_BACKUP = 1
 CHAVES_OBRIGATORIAS = ("tr", "producao", "evento", "motivo")
+EXTENSOES_CROQUI = (".pdf", ".jpg", ".jpeg", ".png")
+
+
+def _listar_arquivos_croquis(pasta: Path) -> list[Path]:
+    """Lista arquivos de croqui suportados (.pdf, .jpg, .jpeg, .png)."""
+    if not pasta.exists():
+        return []
+    return sorted(
+        arq
+        for arq in pasta.iterdir()
+        if arq.is_file() and arq.suffix.lower() in EXTENSOES_CROQUI
+    )
 
 
 def exportar_para_dict() -> dict:
@@ -47,20 +59,19 @@ def exportar_para_dict() -> dict:
 
 
 def exportar_para_arquivo(caminho: str | Path) -> Path:
-    """Cria um arquivo .zip contendo dados.json e os PDFs da pasta croquis/."""
+    """Cria um arquivo .zip contendo dados.json e os croquis (PDF/imagem)."""
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
     dados = exportar_para_dict()
     json_str = json.dumps(dados, ensure_ascii=False, indent=2)
 
     croquis_dir = bairro_service.obter_diretorio_croquis()
-    pdfs = sorted(croquis_dir.glob("*.pdf")) if croquis_dir.exists() else []
+    arquivos_croqui = _listar_arquivos_croquis(croquis_dir)
 
     with zipfile.ZipFile(caminho, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("dados.json", json_str)
-        for pdf in pdfs:
-            if pdf.is_file():
-                zf.write(pdf, arcname=f"croquis/{pdf.name}")
+        for arq in arquivos_croqui:
+            zf.write(arq, arcname=f"croquis/{arq.name}")
 
     return caminho
 
@@ -79,7 +90,7 @@ def validar_backup(dados: dict) -> None:
 
 
 def _extrair_croquis_do_zip(zf: zipfile.ZipFile) -> set[str]:
-    """Extrai os PDFs de croquis/ do ZIP para a pasta privada (e pública no Android).
+    """Extrai os croquis (PDF/imagem) de croquis/ do ZIP para a pasta privada (e pública no Android).
     Retorna o conjunto de nomes de arquivos extraídos.
     """
     croquis_dir = bairro_service.obter_diretorio_croquis()
@@ -90,16 +101,20 @@ def _extrair_croquis_do_zip(zf: zipfile.ZipFile) -> set[str]:
         if member.is_dir():
             continue
         partes = Path(member.filename).parts
-        if len(partes) == 2 and partes[0] == "croquis" and partes[1].lower().endswith(".pdf"):
-            nome_pdf = Path(partes[1]).name
-            destino_priv = croquis_dir / nome_pdf
+        if (
+            len(partes) == 2
+            and partes[0] == "croquis"
+            and Path(partes[1]).suffix.lower() in EXTENSOES_CROQUI
+        ):
+            nome_arq = Path(partes[1]).name
+            destino_priv = croquis_dir / nome_arq
             with zf.open(member) as src, open(destino_priv, "wb") as dst:
                 shutil.copyfileobj(src, dst)
-            extraidos.add(nome_pdf)
+            extraidos.add(nome_arq)
 
             if pasta_pub:
                 try:
-                    shutil.copy2(destino_priv, pasta_pub / nome_pdf)
+                    shutil.copy2(destino_priv, pasta_pub / nome_arq)
                 except Exception as ex:
                     logger.warning(
                         "Não foi possível copiar croqui restaurado para pasta pública: %s",
@@ -160,12 +175,17 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
             for b in bairros:
                 croqui_local = None
                 croqui_salvo = b.get("croqui_path")
-                nome_padrao = f"croqui_{b['id']}.pdf"
                 if croqui_salvo:
                     candidato = croquis_dir / Path(croqui_salvo).name
-                    croqui_local = str(candidato)
-                elif nome_padrao in croquis_extraidos:
-                    croqui_local = str(croquis_dir / nome_padrao)
+                    if candidato.is_file():
+                        croqui_local = str(candidato)
+                if croqui_local is None:
+                    for ext in EXTENSOES_CROQUI:
+                        nome_padrao = f"croqui_{b['id']}{ext}"
+                        candidato = croquis_dir / nome_padrao
+                        if nome_padrao in croquis_extraidos and candidato.is_file():
+                            croqui_local = str(candidato)
+                            break
 
                 cur.execute(
                     "INSERT OR REPLACE INTO bairro "
@@ -331,15 +351,15 @@ def _limpar_backups_antigos(pasta: Path, manter: int) -> None:
 
 
 def _sincronizar_croquis_publicos(pasta_pub: Path) -> None:
-    """Garante que a subpasta croquis/ em Documents/BackupACE tenha cópia dos PDFs."""
+    """Garante que a subpasta croquis/ em Documents/BackupACE tenha cópia dos croquis."""
     croquis_priv = bairro_service.obter_diretorio_croquis()
-    if not croquis_priv.exists():
+    arquivos = _listar_arquivos_croquis(croquis_priv)
+    if not arquivos:
         return
     croquis_pub = pasta_pub / "croquis"
     croquis_pub.mkdir(parents=True, exist_ok=True)
-    for pdf in croquis_priv.glob("*.pdf"):
-        if pdf.is_file():
-            shutil.copy2(pdf, croquis_pub / pdf.name)
+    for arq in arquivos:
+        shutil.copy2(arq, croquis_pub / arq.name)
 
 
 def fazer_backup_automatico(
