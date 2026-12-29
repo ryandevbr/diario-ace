@@ -2,10 +2,7 @@ from dataclasses import asdict
 from datetime import date
 import flet as ft
 
-from app.components.formularios import (
-    criar_campos_producao,
-    extrair_valores_producao,
-)
+from app.components.fluxo_producao import abrir_fluxo_producao
 from app.components.tema import (
     ALTURA_TOQUE_MIN,
     FONT_CORPO,
@@ -14,21 +11,17 @@ from app.components.tema import (
     SP_MD,
     SP_SM,
     SP_XS,
-    fmt_num,
     plural,
     tokens,
 )
 from app.components.ui import (
     botao_primario,
-    campo_data_picker,
     card,
     container_tela,
-    divisor,
     snack,
     subtitulo_tela,
 )
 from app.services import (
-    atividade_service,
     bairro_service,
     evento_service,
     import_service,
@@ -37,7 +30,7 @@ from app.services import (
     relatorio_service,
     tr_service,
 )
-from app.utils.datas import de_br, para_br
+from app.utils.datas import para_br
 from app.utils.files import obter_file_picker
 from app.utils.share import compartilhar_ou_salvar_pdf, salvar_pdf_com_picker
 from app.views.historico_semanal import criar_item_producao, montar_visao_semanal
@@ -203,91 +196,10 @@ def build(page: ft.Page) -> ft.Control:
                 )
 
     def abrir_novo_lancamento(e) -> None:
-        pal = tokens(page)
-        tr = tr_selecionado()
-        if tr is None:
-            snack(page, "Nenhum TR selecionado.", tom="danger")
-            return
-        data_padrao = max(tr.data_inicio, min(hoje, tr.data_fim))
-
-        campo_data, linha_data = campo_data_picker(page, data_padrao)
-        bairros = bairro_service.listar_ativos()
-        atividades = atividade_service.listar()
-        campos = criar_campos_producao(page, bairros, atividades)
-        erro = ft.Text("", size=FONT_LEGENDA, color=pal.danger)
-
-        def salvar(ev) -> None:
-            try:
-                d = de_br(campo_data.value)
-            except ValueError:
-                erro.value = "Data inválida."
-                page.update()
-                return
-
-            if d < tr.data_inicio or d > tr.data_fim:
-                erro.value = "A data precisa estar dentro do TR selecionado."
-                page.update()
-                return
-
-            if d > hoje:
-                erro.value = "Não é possível lançar produção futura."
-                page.update()
-                return
-
-            try:
-                dados = extrair_valores_producao(campos)
-            except ValueError:
-                erro.value = "Quantidade inválida."
-                page.update()
-                return
-
-            producao_service.registrar_producao(
-                d,
-                tr.id,
-                dados["quantidade"],
-                bairro_id=dados["bairro_id"],
-                atividade=dados["atividade"],
-                fechados=dados["fechados"],
-                resgatados=dados["resgatados"],
-                recusados=dados["recusados"],
-                obs=dados["observacao"],
-            )
-
-            page.pop_dialog()
-            snack(
-                page,
-                f"Lançado: {plural(dados['quantidade'], 'imóvel', 'imóveis')} em {para_br(d)}.",
-            )
-            recarregar()
-            page.update()
-
-        dialog = ft.AlertDialog(
-            title=ft.Text(f"Novo lançamento — TR {tr.numero}/{tr.ano}"),
-            content=ft.Column(
-                [
-                    linha_data,
-                    campos["qtd_ui"],
-                    campos["bairro_ui"],
-                    campos["atividade"],
-                    campos["linha_contadores"],
-                    campos["obs"],
-                    erro,
-                ],
-                tight=True,
-                spacing=SP_MD,
-                width=360,
-                scroll=ft.ScrollMode.AUTO,
-            ),
-            actions=[
-                ft.TextButton(
-                    "Cancelar",
-                    height=ALTURA_TOQUE_MIN,
-                    on_click=lambda ev: page.pop_dialog(),
-                ),
-                botao_primario(page, "Salvar", on_click=salvar),
-            ],
+        abrir_fluxo_producao(
+            page,
+            on_saved=lambda: (recarregar(), page.update()),
         )
-        page.show_dialog(dialog)
 
     def _preparar_dados_pdf_historico(tr):
         producoes = producao_service.listar_producoes_do_tr(tr.id)

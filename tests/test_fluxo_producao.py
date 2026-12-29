@@ -283,3 +283,61 @@ def test_etapa_4_seleciona_tudo_ao_focar_sem_zero_a_esquerda_e_vazio_volta_zero(
     salvo = producao_service.buscar_por_chave(dia, b_id, "Tratamento")
     assert salvo is not None
     assert salvo["fechados"] == 0
+
+
+def test_historico_novo_lancamento_reutiliza_fluxo_e_mantem_filtros(
+    temp_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.views import historico as historico_view
+
+    page, _ = _mock_page()
+    b_id = bairro_service.criar("Centro")
+    bairro = bairro_service.buscar_por_id(b_id)
+    assert bairro is not None
+
+    capturado: dict = {}
+    original_abrir = abrir_fluxo_producao
+
+    def _spy_abrir(p, on_saved=None, data_inicial=None, registro_edicao=None):
+        ctrl = original_abrir(
+            p,
+            on_saved=on_saved,
+            data_inicial=data_inicial,
+            registro_edicao=registro_edicao,
+        )
+        capturado["ctrl"] = ctrl
+        return ctrl
+
+    monkeypatch.setattr(historico_view, "abrir_fluxo_producao", _spy_abrir)
+
+    tela = historico_view.build(page)
+    # Localiza o card de controles no Histórico (dropdowns + visão + botão Novo lançamento)
+    coluna_tela = tela.controls[0].content
+    card_controles = coluna_tela.controls[1].content
+    linha_dd = card_controles.controls[0]
+    botoes_visao = card_controles.controls[1]
+    linha_acoes = card_controles.controls[2]
+
+    # Seleciona TR 1 e modo Semanal antes de abrir "Novo lançamento"
+    dd_tr = linha_dd.controls[1]
+    dd_tr.value = "1"
+    dd_tr.on_select(None)
+    btn_semanal = botoes_visao.controls[1]
+    btn_semanal.on_click(None)
+
+    btn_novo = linha_acoes.controls[0]
+    btn_novo.on_click(None)
+
+    ctrl = capturado["ctrl"]
+    assert ctrl.etapa == 1  # abre fluxo completo na etapa 1 (calendário)
+    dia_tr1 = date(2026, 1, 14)
+    ctrl.escolher_data(dia_tr1)
+    ctrl.escolher_bairro(bairro)
+    ctrl.escolher_atividade("Tratamento")
+    ctrl._campos_etapa4["quantidade"].value = "21"
+    assert ctrl.salvar() is True
+
+    # Histórico atualizado mantendo TR 1 e modo Semanal
+    assert dd_tr.value == "1"
+    assert producao_service.producao_do_dia(dia_tr1) == 21
+    assert "21 imóveis" in coluna_tela.controls[0].value
