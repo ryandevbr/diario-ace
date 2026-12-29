@@ -278,10 +278,20 @@ def exportar_recuperacao_pdf(
     elementos.append(Spacer(1, 6 * mm))
 
     if itens:
-        dados: list[list] = [["Quadra", "Lado", "Rua", "Número", "Status", "Obs."]]
+        dados: list[list] = [
+            ["Bairro", "Origem", "Quadra", "Lado", "Rua", "Núm.", "Status", "Obs."]
+        ]
         for it in itens:
+            dt_orig = ""
+            if it.get("data_origem"):
+                try:
+                    dt_orig = para_br(date.fromisoformat(str(it["data_origem"])[:10]))
+                except ValueError:
+                    dt_orig = str(it["data_origem"])
             dados.append(
                 [
+                    _p(it.get("bairro_nome") or "", normal),
+                    dt_orig,
                     it.get("quarteirao") or "",
                     it.get("lado") or "",
                     _p(it.get("rua") or "", normal),
@@ -293,7 +303,7 @@ def exportar_recuperacao_pdf(
         elementos.append(
             _tabela_padrao(
                 dados,
-                [14 * mm, 14 * mm, 40 * mm, 22 * mm, 22 * mm, None],
+                [28 * mm, 19 * mm, 13 * mm, 13 * mm, 36 * mm, 15 * mm, 20 * mm, None],
             )
         )
     else:

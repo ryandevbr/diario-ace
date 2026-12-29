@@ -75,15 +75,22 @@ CREATE TABLE IF NOT EXISTS motivo (
 CREATE TABLE IF NOT EXISTS recuperacao (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tr_id INTEGER NOT NULL,
+    bairro_id INTEGER,
+    data_origem TEXT,
+    producao_id INTEGER,
     quarteirao TEXT,
     lado TEXT,
     rua TEXT NOT NULL,
     numero TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'fechado',
     observacao TEXT,
+    resgate_contado INTEGER NOT NULL DEFAULT 0,
+    data_resgate TEXT,
     criado_em TEXT NOT NULL,
     atualizado_em TEXT NOT NULL,
-    FOREIGN KEY (tr_id) REFERENCES tr(id)
+    FOREIGN KEY (tr_id) REFERENCES tr(id),
+    FOREIGN KEY (bairro_id) REFERENCES bairro(id),
+    FOREIGN KEY (producao_id) REFERENCES producao(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS config (
@@ -181,6 +188,14 @@ NOVAS_COLUNAS_PRODUCAO = {
     "pendencia": "TEXT",
 }
 
+NOVAS_COLUNAS_RECUPERACAO = {
+    "bairro_id": "INTEGER REFERENCES bairro(id)",
+    "data_origem": "TEXT",
+    "producao_id": "INTEGER REFERENCES producao(id) ON DELETE SET NULL",
+    "resgate_contado": "INTEGER NOT NULL DEFAULT 0",
+    "data_resgate": "TEXT",
+}
+
 
 def default_db_dir() -> Path:
     """Retorna o diretório padrão de armazenamento de dados."""
@@ -249,6 +264,16 @@ def init_db() -> None:
             cur.execute(
                 "ALTER TABLE tr ADD COLUMN producao_inicial INTEGER NOT NULL DEFAULT 0"
             )
+
+        # Migração incremental de recuperacao (bairro, data_origem, producao_id, resgate)
+        cur.execute("PRAGMA table_info(recuperacao)")
+        colunas_rec = {r[1] for r in cur.fetchall()}
+        for coluna, tipo in NOVAS_COLUNAS_RECUPERACAO.items():
+            if coluna not in colunas_rec:
+                cur.execute(f"ALTER TABLE recuperacao ADD COLUMN {coluna} {tipo}")
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_recuperacao_bairro ON recuperacao(bairro_id)"
+        )
 
         # Deduplica eventual produção repetida na mesma chave antes de criar índice único
         cur.execute(

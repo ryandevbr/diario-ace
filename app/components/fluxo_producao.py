@@ -7,6 +7,9 @@ import traceback
 from typing import Any, Callable
 import flet as ft
 
+from app.components.cadastro_recuperacao import (
+    perguntar_cadastro_recuperacao,
+)
 from app.components.tema import (
     ALTURA_TOQUE_MIN,
     FONT_CORPO,
@@ -37,6 +40,7 @@ from app.services import (
     bairro_service,
     config_service,
     producao_service,
+    recuperacao_service,
     tr_service,
 )
 from app.utils.datas import para_br
@@ -470,6 +474,46 @@ class FluxoProducaoController:
         if self.bairro_id is not None:
             config_service.definir("ultimo_bairro_hoje", str(self.bairro_id))
 
+        prod_salva = producao_service.buscar_por_chave(
+            self.data_selecionada, self.bairro_id, self.atividade
+        )
+        producao_id_salva = (
+            prod_salva["id"]
+            if prod_salva is not None
+            else (
+                self.registro_edicao["id"]
+                if self.registro_edicao is not None
+                else None
+            )
+        )
+
+        # Calcula quantos fechados novos perguntar (em edição, só a diferença positiva)
+        fechados_anteriores = (
+            int(snapshot_anterior.get("fechados", 0) or 0)
+            if snapshot_anterior is not None
+            else 0
+        )
+        eh_edicao_fechados = snapshot_anterior is not None
+        fechados_novos = (
+            fechados - fechados_anteriores
+            if eh_edicao_fechados
+            else fechados
+        )
+
+        aviso_divergencia = ""
+        if (
+            eh_edicao_fechados
+            and fechados < fechados_anteriores
+            and producao_id_salva is not None
+        ):
+            qtd_rec_vinc = recuperacao_service.contar_por_producao(
+                producao_id_salva
+            )
+            if qtd_rec_vinc > fechados:
+                aviso_divergencia = (
+                    f" · {plural(qtd_rec_vinc, 'endereço mantido', 'endereços mantidos')} na recuperação"
+                )
+
         self._fechar_agora()
         if callable(self.on_saved):
             self.on_saved()
@@ -477,6 +521,7 @@ class FluxoProducaoController:
         resumo_salvo = (
             f"Salvo: {plural(qtd, 'imóvel', 'imóveis')} · "
             f"{self.bairro_nome or 'Sem bairro'} ({para_br(self.data_selecionada)})"
+            f"{aviso_divergencia}"
         )
         self._mostrar_snackbar_com_desfazer(
             resumo_salvo,
@@ -485,6 +530,18 @@ class FluxoProducaoController:
             self.bairro_id,
             self.atividade,
         )
+
+        if fechados_novos > 0:
+            perguntar_cadastro_recuperacao(
+                page=self.page,
+                tr_id=tr.id,
+                bairro_id=self.bairro_id,
+                bairro_nome=self.bairro_nome,
+                data_origem=self.data_selecionada,
+                producao_id=producao_id_salva,
+                qtd_fechados_novos=fechados_novos,
+                eh_aumento_edicao=eh_edicao_fechados,
+            )
         return True
 
     def _mostrar_snackbar_com_desfazer(

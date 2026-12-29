@@ -311,18 +311,24 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
             for rec in recuperacoes:
                 cur.execute(
                     "INSERT OR REPLACE INTO recuperacao "
-                    "(id, tr_id, quarteirao, lado, rua, numero, status, "
-                    "observacao, criado_em, atualizado_em) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "(id, tr_id, bairro_id, data_origem, producao_id, "
+                    "quarteirao, lado, rua, numero, status, observacao, "
+                    "resgate_contado, data_resgate, criado_em, atualizado_em) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         rec["id"],
                         rec["tr_id"],
+                        rec.get("bairro_id"),
+                        rec.get("data_origem"),
+                        rec.get("producao_id"),
                         rec.get("quarteirao"),
                         rec.get("lado"),
                         rec["rua"],
                         rec["numero"],
                         rec.get("status", "fechado"),
                         rec.get("observacao"),
+                        int(rec.get("resgate_contado", 0) or 0),
+                        rec.get("data_resgate"),
                         rec["criado_em"],
                         rec["atualizado_em"],
                     ),

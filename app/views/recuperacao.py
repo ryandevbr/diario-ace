@@ -1,10 +1,16 @@
 from datetime import date
 import flet as ft
 
+from app.components.cadastro_recuperacao import (
+    LADOS,
+    QUARTEIROES,
+    capitalizar_rua,
+)
 from app.components.tema import (
     ALTURA_TOQUE_MIN,
     FONT_CORPO,
     FONT_LEGENDA,
+    FONT_SECAO,
     RAIO_BOTAO,
     SP_MD,
     SP_SM,
@@ -25,7 +31,12 @@ from app.components.ui import (
     texto_legenda,
     titulo_secao,
 )
-from app.services import pdf_service, recuperacao_service, tr_service
+from app.services import (
+    bairro_service,
+    pdf_service,
+    recuperacao_service,
+    tr_service,
+)
 from app.utils.datas import para_br
 from app.utils.share import compartilhar_ou_salvar_pdf, salvar_pdf_com_picker
 
@@ -42,40 +53,6 @@ LABEL_STATUS: dict[str, str] = {
     "abandonada": "Abandonada",
     "recusado": "Recusado",
 }
-
-LADOS = [f"Lado {i}" for i in range(1, 9)]
-QUARTEIROES = [str(i) for i in range(1, 61)]
-
-PEQUENAS_PREPOSICOES = {
-    "de",
-    "da",
-    "do",
-    "das",
-    "dos",
-    "e",
-    "a",
-    "o",
-    "as",
-    "os",
-    "na",
-    "no",
-}
-
-
-def capitalizar_rua(s: str) -> str:
-    """Capitaliza cada palavra, exceto preposições curtas no meio."""
-    palavras = s.strip().split()
-    if not palavras:
-        return ""
-    resultado = []
-    for i, p in enumerate(palavras):
-        if i == 0:
-            resultado.append(p.capitalize())
-        elif p.lower() in PEQUENAS_PREPOSICOES:
-            resultado.append(p.lower())
-        else:
-            resultado.append(p.capitalize())
-    return " ".join(resultado)
 
 
 def build(page: ft.Page) -> ft.Control:
@@ -94,23 +71,40 @@ def build(page: ft.Page) -> ft.Control:
             ],
         )
 
-    filtro_atual: dict[str, str | None] = {"status": None, "quarteirao": None}
+    filtro_atual: dict[str, str | int | None] = {
+        "status": None,
+        "quarteirao": None,
+        "bairro_id": None,
+    }
 
     filtros_btns = ft.Row(spacing=SP_SM, wrap=True)
     lista = ft.Column(spacing=SP_SM, controls=[])
     resumo = texto_legenda(page, "")
 
+    filtro_bairro_dd = ft.Dropdown(
+        label="Filtrar por bairro",
+        options=[ft.dropdown.Option(key="", text="Todos os bairros")],
+        value="",
+        expand=True,
+    )
     filtro_quarteirao_dd = ft.Dropdown(
-        label="Filtrar por quarteirão",
+        label="Quarteirão",
         options=[ft.dropdown.Option(key="", text="Todos")],
         value="",
+        expand=True,
     )
+
+    def on_bairro_filtro_change(e) -> None:
+        v = filtro_bairro_dd.value or ""
+        filtro_atual["bairro_id"] = int(v) if v.isdigit() else None
+        recarregar()
 
     def on_quarteirao_change(e) -> None:
         v = filtro_quarteirao_dd.value or ""
         filtro_atual["quarteirao"] = v or None
         recarregar()
 
+    filtro_bairro_dd.on_select = on_bairro_filtro_change
     filtro_quarteirao_dd.on_select = on_quarteirao_change
 
     def _filtrar_itens(todos: list[dict]) -> list[dict]:
@@ -118,6 +112,12 @@ def build(page: ft.Page) -> ft.Control:
         if filtro_atual["status"]:
             itens = [
                 it for it in itens if it["status"] == filtro_atual["status"]
+            ]
+        if filtro_atual["bairro_id"] is not None:
+            itens = [
+                it
+                for it in itens
+                if it.get("bairro_id") == filtro_atual["bairro_id"]
             ]
         if filtro_atual["quarteirao"]:
             itens = [
@@ -162,6 +162,28 @@ def build(page: ft.Page) -> ft.Control:
                     ),
                 )
             )
+
+        # Opções de bairro presentes na lista
+        bairros_presentes: dict[int, str] = {}
+        for it in todos:
+            if it.get("bairro_id") is not None:
+                bairros_presentes[int(it["bairro_id"])] = (
+                    it.get("bairro_nome") or f"Bairro #{it['bairro_id']}"
+                )
+        filtro_bairro_dd.options = [
+            ft.dropdown.Option(key="", text="Todos os bairros"),
+            *[
+                ft.dropdown.Option(key=str(bid), text=bnome)
+                for bid, bnome in sorted(
+                    bairros_presentes.items(), key=lambda x: x[1].lower()
+                )
+            ],
+        ]
+        if filtro_atual["bairro_id"] in bairros_presentes:
+            filtro_bairro_dd.value = str(filtro_atual["bairro_id"])
+        else:
+            filtro_atual["bairro_id"] = None
+            filtro_bairro_dd.value = ""
 
         quarteiroes = sorted(
             {it.get("quarteirao") for it in todos if it.get("quarteirao")},
@@ -213,7 +235,9 @@ def build(page: ft.Page) -> ft.Control:
         itens = _filtrar_itens(todos)
         partes = []
         if filtro_atual["status"]:
-            partes.append(filtro_atual["status"])
+            partes.append(str(filtro_atual["status"]))
+        if filtro_atual["bairro_id"] is not None:
+            partes.append(f"b{filtro_atual['bairro_id']}")
         if filtro_atual["quarteirao"]:
             partes.append(f"q{filtro_atual['quarteirao']}")
         sufixo = f"_{'_'.join(partes)}" if partes else ""
@@ -259,6 +283,18 @@ def build(page: ft.Page) -> ft.Control:
         montar_lista(_filtrar_itens(todos))
         page.update()
 
+    bairros_ativos = bairro_service.listar_ativos()
+    form_bairro_dd = ft.Dropdown(
+        label="Bairro (opcional)",
+        options=[
+            ft.dropdown.Option(key="", text="Sem bairro"),
+            *[
+                ft.dropdown.Option(key=str(b["id"]), text=b["nome"])
+                for b in bairros_ativos
+            ],
+        ],
+        value=str(bairros_ativos[0]["id"]) if bairros_ativos else "",
+    )
     form_quarteirao_dd = ft.Dropdown(
         label="Quarteirão",
         options=[ft.dropdown.Option(key=q, text=q) for q in QUARTEIROES],
@@ -282,6 +318,8 @@ def build(page: ft.Page) -> ft.Control:
             snack(page, "Rua e número são obrigatórios.", tom="danger")
             return
         rua = capitalizar_rua(rua)
+        val_b = (form_bairro_dd.value or "").strip()
+        b_id = int(val_b) if val_b.isdigit() else None
 
         recuperacao_service.adicionar(
             tr.id,
@@ -290,6 +328,8 @@ def build(page: ft.Page) -> ft.Control:
             rua,
             numero,
             (campo_obs.value or "").strip() or None,
+            bairro_id=b_id,
+            data_origem=date.today(),
         )
         campo_rua.value = ""
         campo_numero.value = ""
@@ -302,6 +342,7 @@ def build(page: ft.Page) -> ft.Control:
         ft.Column(
             [
                 titulo_secao(page, "Adicionar endereço"),
+                form_bairro_dd,
                 ft.Row([form_quarteirao_dd, form_lado_dd], spacing=SP_SM),
                 campo_rua,
                 campo_numero,
@@ -358,7 +399,10 @@ def build(page: ft.Page) -> ft.Control:
                     [
                         titulo_secao(page, "Filtrar endereços"),
                         filtros_btns,
-                        filtro_quarteirao_dd,
+                        ft.Row(
+                            [filtro_bairro_dd, filtro_quarteirao_dd],
+                            spacing=SP_SM,
+                        ),
                     ],
                     spacing=SP_MD,
                 ),
@@ -376,6 +420,18 @@ def _item_recuperacao(page: ft.Page, item: dict, recarregar) -> ft.Control:
     partes_rua = [item["rua"], item["numero"]]
     endereco = ", ".join(p for p in partes_rua if p)
 
+    origem_partes: list[str] = []
+    if item.get("bairro_nome"):
+        origem_partes.append(str(item["bairro_nome"]))
+    if item.get("data_origem"):
+        try:
+            origem_partes.append(
+                f"fechado em {para_br(date.fromisoformat(item['data_origem'][:10]))}"
+            )
+        except ValueError:
+            origem_partes.append(str(item["data_origem"]))
+    origem_txt = " · ".join(origem_partes)
+
     local = []
     if item.get("quarteirao"):
         local.append(f"Quarteirão {item['quarteirao']}")
@@ -384,6 +440,61 @@ def _item_recuperacao(page: ft.Page, item: dict, recarregar) -> ft.Control:
     local_txt = " · ".join(local)
 
     def mudar_status(novo: str) -> None:
+        if novo == "atendida":
+            if item.get("resgate_contado"):
+                recuperacao_service.marcar_atendida_e_resgatar(
+                    item["id"], contar_resgate=False
+                )
+                snack(
+                    page,
+                    "Marcado como atendida (resgate já contabilizado anteriormente).",
+                )
+                recarregar()
+                return
+
+            def _confirmar_resgate(contar: bool) -> None:
+                page.pop_dialog()
+                res = recuperacao_service.marcar_atendida_e_resgatar(
+                    item["id"], contar_resgate=contar
+                )
+                if res.get("resgate_somado"):
+                    snack(
+                        page,
+                        "Marcado como atendida e +1 resgatado somado na produção de hoje.",
+                    )
+                else:
+                    snack(page, "Marcado como atendida.")
+                recarregar()
+
+            dialog = ft.AlertDialog(
+                title=ft.Text(
+                    "Contar como resgatado?",
+                    size=FONT_SECAO,
+                    weight=ft.FontWeight.W_600,
+                    color=t.text,
+                ),
+                content=ft.Text(
+                    "Contar como resgatado na produção de hoje?",
+                    size=FONT_CORPO,
+                    color=t.text_muted,
+                ),
+                actions=[
+                    ft.TextButton(
+                        "Não",
+                        height=ALTURA_TOQUE_MIN,
+                        on_click=lambda ev: _confirmar_resgate(False),
+                    ),
+                    botao_primario(
+                        page,
+                        "Sim",
+                        on_click=lambda ev: _confirmar_resgate(True),
+                    ),
+                ],
+            )
+            page.show_dialog(dialog)
+            page.update()
+            return
+
         recuperacao_service.atualizar_status(item["id"], novo)
         snack(page, f"Marcado como {LABEL_STATUS[novo].lower()}.")
         recarregar()
@@ -433,9 +544,25 @@ def _item_recuperacao(page: ft.Page, item: dict, recarregar) -> ft.Control:
             color=t.text,
         )
     ]
+    if origem_txt:
+        detalhes.append(
+            ft.Text(origem_txt, size=FONT_LEGENDA, color=t.primary)
+        )
     if local_txt:
         detalhes.append(
             ft.Text(local_txt, size=FONT_LEGENDA, color=t.text_muted)
+        )
+    if item.get("resgate_contado") and item.get("data_resgate"):
+        try:
+            dt_resg = para_br(date.fromisoformat(item["data_resgate"][:10]))
+        except ValueError:
+            dt_resg = str(item["data_resgate"])
+        detalhes.append(
+            ft.Text(
+                f"Resgate contado em {dt_resg}",
+                size=FONT_LEGENDA,
+                color=t.success,
+            )
         )
     if item.get("observacao"):
         detalhes.append(
