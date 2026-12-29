@@ -2,19 +2,14 @@ import asyncio
 from datetime import date, datetime
 import flet as ft
 
-from app.components.formularios import (
-    atualizar_valores_formulario,
-    criar_campos_producao,
-    criar_stepper_numerico,
-    extrair_valores_producao,
-    resumo_contadores_chips,
-)
+from app.components.fluxo_producao import abrir_fluxo_producao
+from app.components.formularios import resumo_contadores_chips
 from app.components.tema import (
-    ALTURA_TOQUE_MIN,
     FONT_CORPO,
     FONT_LEGENDA,
     FONT_SECAO,
     PADDING_TELA,
+    RAIO_BOTAO,
     RAIO_CARD,
     SP_LG,
     SP_MD,
@@ -25,24 +20,20 @@ from app.components.tema import (
     tokens,
 )
 from app.components.ui import (
-    botao_primario,
     card,
     chip_status,
     chip_tipo_evento,
     divisor,
     item_lista,
     kpi,
-    snack,
     subtitulo_tela,
     texto_legenda,
     titulo_secao,
 )
 from app.services import (
     arboviroses_service,
-    atividade_service,
     bairro_service,
     banco_horas_service,
-    config_service,
     evento_service,
     producao_service,
     tr_service,
@@ -245,9 +236,16 @@ def _texto_faltam(n: int, complemento: str) -> str:
 
 
 def build(page: ft.Page) -> ft.Control:
-    conteudo = ft.Column(scroll=ft.ScrollMode.AUTO, expand=True, spacing=0, controls=[])
+    conteudo = ft.Column(
+        scroll=ft.ScrollMode.AUTO, expand=True, spacing=0, controls=[]
+    )
     estado_arbo: dict = {"resumo": None}
     slot_arboviroses = ft.Container(visible=False)
+
+    # Sem formulário inline na tela Hoje -> sem estado pendente de saída
+    page._hoje_dropdown = None
+    page._hoje_tem_alteracao_fn = None
+    page._hoje_salvar_fn = None
 
     async def _carregar_arboviroses() -> None:
         try:
@@ -260,6 +258,23 @@ def build(page: ft.Page) -> ft.Control:
             page.update()
         except Exception:
             pass
+
+    def _recarregar_e_atualizar() -> None:
+        montar()
+        page.update()
+
+    def _abrir_fluxo_novo(e=None) -> None:
+        abrir_fluxo_producao(page, on_saved=_recarregar_e_atualizar)
+
+    def _abrir_fluxo_data(d: date) -> None:
+        abrir_fluxo_producao(
+            page, data_inicial=d, on_saved=_recarregar_e_atualizar
+        )
+
+    def _abrir_edicao_registro(reg: dict) -> None:
+        abrir_fluxo_producao(
+            page, registro_edicao=reg, on_saved=_recarregar_e_atualizar
+        )
 
     def montar() -> None:
         t = tokens(page)
@@ -291,15 +306,25 @@ def build(page: ft.Page) -> ft.Control:
         )
         totais_hoje = {
             "quantidade": produzido_hoje,
-            "fechados": sum(int(p.get("fechados", 0) or 0) for p in producoes_hoje),
-            "resgatados": sum(int(p.get("resgatados", 0) or 0) for p in producoes_hoje),
-            "recusados": sum(int(p.get("recusados", 0) or 0) for p in producoes_hoje),
+            "fechados": sum(
+                int(p.get("fechados", 0) or 0) for p in producoes_hoje
+            ),
+            "resgatados": sum(
+                int(p.get("resgatados", 0) or 0) for p in producoes_hoje
+            ),
+            "recusados": sum(
+                int(p.get("recusados", 0) or 0) for p in producoes_hoje
+            ),
         }
 
         meta_min = int(round(info["meta_hoje_min"] or 0))
         meta_max = int(round(info["meta_hoje_max"] or 0))
-        faltam_min = int(info.get("faltam_hoje_min", max(0, meta_min - produzido_hoje)))
-        faltam_max = int(info.get("faltam_hoje_max", max(0, meta_max - produzido_hoje)))
+        faltam_min = int(
+            info.get("faltam_hoje_min", max(0, meta_min - produzido_hoje))
+        )
+        faltam_max = int(
+            info.get("faltam_hoje_max", max(0, meta_max - produzido_hoje))
+        )
 
         if produzido_hoje >= meta_max and meta_max > 0:
             cor_meta = t.success
@@ -320,266 +345,6 @@ def build(page: ft.Page) -> ft.Control:
             cor_meta = t.danger
             status_meta = _texto_faltam(faltam_min, "para a meta mínima.")
             icone_meta = ft.Icons.TRENDING_UP
-
-        bairros = bairro_service.listar_ativos()
-        atividades = atividade_service.listar()
-
-        bairro_salvo_str = config_service.obter("ultimo_bairro_hoje")
-        bairro_salvo_id = (
-            int(bairro_salvo_str)
-            if bairro_salvo_str
-            else (bairros[0]["id"] if bairros else None)
-        )
-
-        prod_bairro_inicial = next(
-            (
-                p
-                for p in producoes_hoje
-                if p.get("bairro_id") == bairro_salvo_id
-            ),
-            {},
-        )
-        atividade_inicial = prod_bairro_inicial.get("atividade") or "Tratamento"
-        valores_iniciais = (
-            prod_bairro_inicial
-            if prod_bairro_inicial
-            else {
-                "quantidade": 0,
-                "bairro_id": bairro_salvo_id,
-                "atividade": atividade_inicial,
-            }
-        )
-
-        selecao_atual: dict = {
-            "bairro_id": bairro_salvo_id,
-            "atividade": atividade_inicial,
-        }
-        snapshot_salvo: dict = {
-            "quantidade": int(valores_iniciais.get("quantidade", 0) or 0),
-            "fechados": int(valores_iniciais.get("fechados", 0) or 0),
-            "resgatados": int(valores_iniciais.get("resgatados", 0) or 0),
-            "recusados": int(valores_iniciais.get("recusados", 0) or 0),
-            "observacao": (valores_iniciais.get("observacao") or "").strip(),
-        }
-
-        def _estado_atual_formulario() -> dict:
-            dados = extrair_valores_producao(campos)
-            return {
-                "quantidade": dados["quantidade"],
-                "fechados": dados["fechados"],
-                "resgatados": dados["resgatados"],
-                "recusados": dados["recusados"],
-                "observacao": (dados["observacao"] or "").strip(),
-            }
-
-        def _tem_alteracao_formulario() -> bool:
-            try:
-                return _estado_atual_formulario() != snapshot_salvo
-            except (ValueError, TypeError):
-                return True
-
-        def _aplicar_selecao(b_id: int | None, ativ: str | None) -> None:
-            selecao_atual["bairro_id"] = b_id
-            selecao_atual["atividade"] = ativ or "Tratamento"
-            if b_id is not None:
-                config_service.definir("ultimo_bairro_hoje", str(b_id))
-                campos["bairro"].value = str(b_id)
-            campos["atividade"].value = selecao_atual["atividade"]
-
-            ativ_chave = selecao_atual["atividade"].strip()
-            prod_existente = next(
-                (
-                    p
-                    for p in producoes_hoje
-                    if p.get("bairro_id") == b_id
-                    and (p.get("atividade") or "").strip() == ativ_chave
-                ),
-                None,
-            )
-            dados_alvo = (
-                prod_existente
-                if prod_existente
-                else {
-                    "quantidade": 0,
-                    "bairro_id": b_id,
-                    "atividade": selecao_atual["atividade"],
-                    "fechados": 0,
-                    "resgatados": 0,
-                    "recusados": 0,
-                    "observacao": "",
-                }
-            )
-            atualizar_valores_formulario(campos, dados_alvo)
-            snapshot_salvo.update(
-                {
-                    "quantidade": int(dados_alvo.get("quantidade", 0) or 0),
-                    "fechados": int(dados_alvo.get("fechados", 0) or 0),
-                    "resgatados": int(dados_alvo.get("resgatados", 0) or 0),
-                    "recusados": int(dados_alvo.get("recusados", 0) or 0),
-                    "observacao": (dados_alvo.get("observacao") or "").strip(),
-                }
-            )
-            page._hoje_produzido_salvo = snapshot_salvo["quantidade"]
-            campos["atualizar_croqui"]()
-            page.update()
-
-        def _persistir_selecao(
-            b_id: int | None, ativ: str | None
-        ) -> int:
-            dados = extrair_valores_producao(campos)
-            producao_service.registrar_producao(
-                hoje,
-                tr.id,
-                dados["quantidade"],
-                bairro_id=b_id,
-                atividade=ativ,
-                fechados=dados["fechados"],
-                resgatados=dados["resgatados"],
-                recusados=dados["recusados"],
-                obs=dados["observacao"],
-            )
-            return dados["quantidade"]
-
-        def _tentar_trocar_selecao(
-            novo_bairro_id: int | None, nova_atividade: str | None
-        ) -> None:
-            if (
-                novo_bairro_id == selecao_atual["bairro_id"]
-                and (nova_atividade or "Tratamento") == selecao_atual["atividade"]
-            ):
-                campos["atualizar_croqui"]()
-                return
-
-            if not _tem_alteracao_formulario():
-                _aplicar_selecao(novo_bairro_id, nova_atividade)
-                return
-
-            # Reverte visualmente até o usuário decidir
-            if selecao_atual["bairro_id"] is not None:
-                campos["bairro"].value = str(selecao_atual["bairro_id"])
-            campos["atividade"].value = selecao_atual["atividade"]
-            campos["atualizar_croqui"]()
-            page.update()
-
-            def _salvar_e_trocar(ev) -> None:
-                page.pop_dialog()
-                try:
-                    _persistir_selecao(
-                        selecao_atual["bairro_id"], selecao_atual["atividade"]
-                    )
-                except ValueError as ex:
-                    snack(page, str(ex), tom="danger")
-                    return
-                if novo_bairro_id is not None:
-                    config_service.definir(
-                        "ultimo_bairro_hoje", str(novo_bairro_id)
-                    )
-                montar()
-                page.update()
-
-            def _descartar_e_trocar(ev) -> None:
-                page.pop_dialog()
-                _aplicar_selecao(novo_bairro_id, nova_atividade)
-
-            dialog = ft.AlertDialog(
-                title=ft.Text("Alteração não salva"),
-                content=ft.Text(
-                    "Você alterou os dados deste bairro sem salvar. "
-                    "Deseja salvar antes de trocar?"
-                ),
-                actions=[
-                    ft.TextButton(
-                        "Cancelar",
-                        height=ALTURA_TOQUE_MIN,
-                        on_click=lambda ev: page.pop_dialog(),
-                    ),
-                    ft.TextButton(
-                        "Descartar",
-                        height=ALTURA_TOQUE_MIN,
-                        on_click=_descartar_e_trocar,
-                    ),
-                    botao_primario(
-                        page, "Salvar e trocar", on_click=_salvar_e_trocar
-                    ),
-                ],
-            )
-            page.show_dialog(dialog)
-
-        def ao_mudar_bairro(b_id: int) -> None:
-            _tentar_trocar_selecao(b_id, selecao_atual["atividade"])
-
-        campos = criar_campos_producao(
-            page,
-            bairros,
-            atividades,
-            valores_iniciais=valores_iniciais,
-            on_bairro_change=ao_mudar_bairro,
-        )
-
-        def ao_mudar_atividade(e) -> None:
-            _tentar_trocar_selecao(
-                selecao_atual["bairro_id"], campos["atividade"].value
-            )
-
-        campos["atividade"].on_select = ao_mudar_atividade
-
-        def persistir_valores_atuais() -> int:
-            return _persistir_selecao(
-                selecao_atual["bairro_id"], selecao_atual["atividade"]
-            )
-
-        page._hoje_dropdown = campos["qtd"]
-        page._hoje_produzido_salvo = snapshot_salvo["quantidade"]
-        page._hoje_tem_alteracao_fn = _tem_alteracao_formulario
-        page._hoje_salvar_fn = persistir_valores_atuais
-        page._hoje_campos = campos
-
-        def salvar(e) -> None:
-            try:
-                qtd = persistir_valores_atuais()
-            except ValueError:
-                snack(page, "Selecione um valor válido.", tom="danger")
-                return
-            snack(
-                page,
-                f"Salvo: {plural(qtd, 'imóvel', 'imóveis')} no bairro selecionado.",
-            )
-            montar()
-            page.update()
-
-        lista_lancados: list[ft.Control] = []
-        for p in producoes_hoje:
-            b_nome = next(
-                (b["nome"] for b in bairros if b["id"] == p.get("bairro_id")),
-                "Sem bairro",
-            )
-            ativ_p = (p.get("atividade") or "").strip()
-            rotulo_b = f"{b_nome} ({ativ_p})" if ativ_p else b_nome
-            qtd_p = int(p.get("quantidade", 0) or 0)
-            lista_lancados.append(
-                ft.Text(
-                    f"• {rotulo_b}: {plural(qtd_p, 'imóvel', 'imóveis')}",
-                    size=FONT_LEGENDA,
-                    color=t.text_muted,
-                )
-            )
-
-        widget_lancados = ft.Container(
-            content=ft.Column(
-                [
-                    ft.Text(
-                        "Lançamentos de hoje",
-                        size=FONT_LEGENDA,
-                        weight=ft.FontWeight.W_600,
-                        color=t.text,
-                    ),
-                    *lista_lancados,
-                ],
-                spacing=SP_XS,
-            ),
-            visible=len(producoes_hoje) > 0,
-            padding=ft.Padding.only(top=SP_SM),
-        )
 
         inicial_visivel = getattr(tr, "producao_inicial", 0) > 0
         chip_bh = _chip_banco_horas(page)
@@ -602,6 +367,23 @@ def build(page: ft.Page) -> ft.Control:
                 page, estado_arbo["resumo"]
             )
             slot_arboviroses.visible = True
+
+        btn_registrar = ft.Button(
+            "Registrar produção",
+            icon=ft.Icons.ADD_CIRCLE_OUTLINE,
+            height=56,
+            expand=True,
+            on_click=_abrir_fluxo_novo,
+            style=ft.ButtonStyle(
+                bgcolor=t.primary,
+                color=t.on_primary,
+                shape=ft.RoundedRectangleBorder(radius=RAIO_BOTAO),
+                padding=ft.Padding.symmetric(horizontal=SP_LG, vertical=SP_MD),
+                text_style=ft.TextStyle(
+                    size=FONT_SECAO, weight=ft.FontWeight.W_600
+                ),
+            ),
+        )
 
         widgets: list[ft.Control] = [
             ft.Row(
@@ -643,7 +425,11 @@ def build(page: ft.Page) -> ft.Control:
                 )
             )
 
-        if totais_hoje["fechados"] or totais_hoje["resgatados"] or totais_hoje["recusados"]:
+        if (
+            totais_hoje["fechados"]
+            or totais_hoje["resgatados"]
+            or totais_hoje["recusados"]
+        ):
             widgets.append(chips_contadores)
 
         widgets.append(slot_arboviroses)
@@ -682,38 +468,68 @@ def build(page: ft.Page) -> ft.Control:
             )
         )
 
-        widgets.append(
-            card(
-                page,
-                ft.Column(
-                    [
-                        titulo_secao(page, "Registrar produção"),
-                        campos["bairro_ui"],
-                        campos["atividade"],
-                        campos["qtd_ui"],
-                        campos["linha_contadores"],
-                        campos["obs"],
-                        ft.Row(
+        # Botão primário grande e único no lugar do antigo formulário inline
+        widgets.append(ft.Row([btn_registrar]))
+
+        if producoes_hoje:
+            bairros_map = {
+                b["id"]: b["nome"] for b in bairro_service.listar_todos()
+            }
+            itens_hoje: list[ft.Control] = []
+            for p in producoes_hoje:
+                b_nome = bairros_map.get(p.get("bairro_id"), "Sem bairro")
+                ativ_p = (p.get("atividade") or "").strip()
+                rotulo_b = f"{b_nome} · {ativ_p}" if ativ_p else b_nome
+                qtd_p = int(p.get("quantidade", 0) or 0)
+                itens_hoje.append(
+                    item_lista(
+                        page,
+                        on_click=lambda e, reg=p: _abrir_edicao_registro(reg),
+                        conteudo=ft.Column(
                             [
-                                botao_primario(
-                                    page,
-                                    "Salvar produção do bairro",
-                                    on_click=salvar,
-                                    icone=ft.Icons.SAVE_OUTLINED,
-                                    expand=True,
+                                ft.Text(
+                                    rotulo_b,
+                                    size=FONT_CORPO,
+                                    weight=ft.FontWeight.W_600,
+                                    color=t.text,
                                 ),
-                            ]
+                                ft.Text(
+                                    plural(qtd_p, "imóvel", "imóveis"),
+                                    size=FONT_LEGENDA,
+                                    color=t.text_muted,
+                                ),
+                            ],
+                            spacing=2,
                         ),
-                        widget_lancados,
-                    ],
-                    spacing=SP_MD,
-                ),
+                        acoes=[
+                            ft.Icon(
+                                ft.Icons.EDIT_OUTLINED,
+                                size=18,
+                                color=t.text_muted,
+                            )
+                        ],
+                    )
+                )
+            widgets.append(
+                card(
+                    page,
+                    ft.Column(
+                        [
+                            titulo_secao(page, "Lançamentos de hoje"),
+                            *itens_hoje,
+                        ],
+                        spacing=SP_SM,
+                    ),
+                )
             )
-        )
 
         faltantes = producao_service.dias_sem_producao(hoje.year, hoje)
         if faltantes:
-            widgets.append(_card_faltantes(page, faltantes, on_after_save=montar))
+            widgets.append(
+                _card_faltantes(
+                    page, faltantes, ao_selecionar_dia=_abrir_fluxo_data
+                )
+            )
 
         conteudo.controls = [
             ft.Container(
@@ -730,65 +546,10 @@ def build(page: ft.Page) -> ft.Control:
 def _card_faltantes(
     page: ft.Page,
     faltantes: list[dict],
-    on_after_save,
+    ao_selecionar_dia,
 ) -> ft.Control:
-    """Card expansível (fechado por padrão) com contagem de dias sem registro."""
+    """Card expansível (fechado por padrão) que abre o fluxo guiado na data escolhida."""
     t = tokens(page)
-
-    def abrir_registro(d: date) -> None:
-        tr = tr_service.tr_por_data(d)
-        if tr is None:
-            snack(page, "Sem TR cadastrado para essa data.", tom="danger")
-            return
-
-        campo_qtd, linha_qtd = criar_stepper_numerico(
-            page, "Imóveis visitados", 0
-        )
-        campo_obs = ft.TextField(label="Observação (opcional)", value="")
-
-        def salvar(ev) -> None:
-            try:
-                qtd = int((campo_qtd.value or "0").strip())
-                if qtd < 0:
-                    raise ValueError
-            except ValueError:
-                snack(page, "Digite uma quantidade válida.", tom="danger")
-                return
-            producao_service.registrar_producao(
-                d,
-                tr.id,
-                qtd,
-                obs=campo_obs.value.strip() or None,
-            )
-            page.pop_dialog()
-            snack(
-                page,
-                f"Salvo: {plural(qtd, 'imóvel', 'imóveis')} em {para_br(d)}.",
-            )
-            on_after_save()
-            page.update()
-
-        dialog = ft.AlertDialog(
-            title=ft.Text(
-                f"Registrar {para_br(d)} ({DIAS_SEMANA[d.weekday()]})"
-            ),
-            content=ft.Column(
-                [linha_qtd, campo_obs],
-                tight=True,
-                spacing=SP_MD,
-                width=320,
-            ),
-            actions=[
-                ft.TextButton(
-                    "Cancelar",
-                    height=ALTURA_TOQUE_MIN,
-                    on_click=lambda e: page.pop_dialog(),
-                ),
-                botao_primario(page, "Salvar", on_click=salvar),
-            ],
-        )
-        page.show_dialog(dialog)
-
     total = len(faltantes)
     visiveis = faltantes[:10]
     restantes = total - len(visiveis)
@@ -801,7 +562,7 @@ def _card_faltantes(
 
         return item_lista(
             page,
-            on_click=lambda e, dt=d: abrir_registro(dt),
+            on_click=lambda e, dt=d: ao_selecionar_dia(dt),
             conteudo=ft.Row(
                 spacing=SP_SM,
                 wrap=True,

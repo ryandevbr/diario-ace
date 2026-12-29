@@ -1,16 +1,11 @@
 from datetime import date
 import flet as ft
 
-from app.components.formularios import (
-    criar_campos_producao,
-    extrair_valores_producao,
-    resumo_contadores_texto,
-)
+from app.components.fluxo_producao import abrir_fluxo_producao
+from app.components.formularios import resumo_contadores_texto
 from app.components.tema import (
-    ALTURA_TOQUE_MIN,
     FONT_CORPO,
     FONT_LEGENDA,
-    SP_MD,
     SP_XS,
     fmt_num,
     plural,
@@ -18,12 +13,11 @@ from app.components.tema import (
 )
 from app.components.ui import (
     botao_icone,
-    botao_primario,
     confirmar_exclusao,
     item_lista,
     snack,
 )
-from app.services import atividade_service, bairro_service, producao_service
+from app.services import producao_service
 from app.utils.datas import para_br
 
 
@@ -42,67 +36,11 @@ def criar_item_producao(
     data_br = para_br(date.fromisoformat(p["data"]))
 
     def abrir_edicao(e) -> None:
-        bairros = bairro_service.listar_ativos()
-        atividades = atividade_service.listar()
-        campos = criar_campos_producao(
+        abrir_fluxo_producao(
             page,
-            bairros,
-            atividades,
-            valores_iniciais=p,
-            label_qtd="Quantidade",
+            registro_edicao=p,
+            on_saved=lambda: (recarregar(), page.update()),
         )
-        erro = ft.Text("", size=FONT_LEGENDA, color=t.danger)
-
-        def salvar(ev) -> None:
-            try:
-                dados = extrair_valores_producao(campos)
-            except ValueError:
-                erro.value = "Valor inválido."
-                page.update()
-                return
-
-            producao_service.atualizar_producao_completa(
-                p["id"],
-                dados["quantidade"],
-                bairro_id=dados["bairro_id"],
-                atividade=dados["atividade"],
-                fechados=dados["fechados"],
-                resgatados=dados["resgatados"],
-                recusados=dados["recusados"],
-                observacao=dados["observacao"],
-            )
-
-            page.pop_dialog()
-            snack(page, f"Lançamento de {data_br} atualizado.")
-            recarregar()
-            page.update()
-
-        dialog = ft.AlertDialog(
-            title=ft.Text(f"Editar {data_br}"),
-            content=ft.Column(
-                [
-                    campos["bairro_ui"],
-                    campos["atividade"],
-                    campos["qtd_ui"],
-                    campos["linha_contadores"],
-                    campos["obs"],
-                    erro,
-                ],
-                tight=True,
-                spacing=SP_MD,
-                width=400,
-                scroll=ft.ScrollMode.AUTO,
-            ),
-            actions=[
-                ft.TextButton(
-                    "Cancelar",
-                    height=ALTURA_TOQUE_MIN,
-                    on_click=lambda ev: page.pop_dialog(),
-                ),
-                botao_primario(page, "Salvar", on_click=salvar),
-            ],
-        )
-        page.show_dialog(dialog)
 
     def abrir_confirmacao(e) -> None:
         def _excluir() -> None:

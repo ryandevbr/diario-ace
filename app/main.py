@@ -351,6 +351,8 @@ def main(page: ft.Page) -> None:
 
         page.update()
 
+    page._ir_para_aba = _trocar_aba
+
     def atualizar_tema_global(novo_modo: str) -> None:
         aplicar_tema_pagina(page, novo_modo)
         aplicar_cores_chrome()

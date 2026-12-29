@@ -252,3 +252,87 @@ def listar_producoes_do_dia(d: date) -> list[dict]:
             "SELECT * FROM producao WHERE data=?", (d.isoformat(),)
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def buscar_por_chave(
+    d: date,
+    bairro_id: int | None,
+    atividade: str | None,
+) -> dict | None:
+    """Busca registro exato pela chave (data, bairro_id, atividade)."""
+    bairro_chave = bairro_id if bairro_id is not None else -1
+    atividade_chave = (atividade or "").strip()
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT * FROM producao "
+            "WHERE data=? AND COALESCE(bairro_id, -1)=? AND COALESCE(atividade, '')=?",
+            (d.isoformat(), bairro_chave, atividade_chave),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def datas_com_producao_no_mes(ano: int, mes: int) -> set[date]:
+    """Retorna o conjunto de datas do mês que já possuem algum lançamento."""
+    prefixo = f"{ano:04d}-{mes:02d}-%"
+    with db_session() as conn:
+        rows = conn.execute(
+            "SELECT DISTINCT data FROM producao WHERE data LIKE ?",
+            (prefixo,),
+        ).fetchall()
+    resultado: set[date] = set()
+    for r in rows:
+        try:
+            resultado.add(date.fromisoformat(r["data"]))
+        except ValueError:
+            pass
+    return resultado
+
+
+def bairros_recentes() -> list[int]:
+    """Retorna IDs de bairros ordenados pelo uso mais recente."""
+    with db_session() as conn:
+        rows = conn.execute(
+            "SELECT bairro_id, MAX(atualizado_em) AS ult "
+            "FROM producao WHERE bairro_id IS NOT NULL "
+            "GROUP BY bairro_id ORDER BY ult DESC"
+        ).fetchall()
+    return [int(r["bairro_id"]) for r in rows]
+
+
+def atividades_recentes() -> list[str]:
+    """Retorna nomes de atividades ordenados pelo uso mais recente."""
+    with db_session() as conn:
+        rows = conn.execute(
+            "SELECT atividade, MAX(atualizado_em) AS ult "
+            "FROM producao WHERE atividade IS NOT NULL AND TRIM(atividade) != '' "
+            "GROUP BY atividade ORDER BY ult DESC"
+        ).fetchall()
+    return [str(r["atividade"]) for r in rows]
+
+
+def desfazer_lancamento(
+    snapshot_anterior: dict | None,
+    d: date,
+    bairro_id: int | None,
+    atividade: str | None,
+) -> None:
+    """Desfaz o último salvamento: remove se era novo ou restaura valores anteriores."""
+    if snapshot_anterior is None:
+        atual = buscar_por_chave(d, bairro_id, atividade)
+        if atual is not None:
+            remover_producao(atual["id"])
+        return
+
+    registrar_producao(
+        d,
+        snapshot_anterior["tr_id"],
+        int(snapshot_anterior.get("quantidade", 0) or 0),
+        bairro_id=snapshot_anterior.get("bairro_id"),
+        atividade=snapshot_anterior.get("atividade"),
+        fechados=int(snapshot_anterior.get("fechados", 0) or 0),
+        resgatados=int(snapshot_anterior.get("resgatados", 0) or 0),
+        recusados=int(snapshot_anterior.get("recusados", 0) or 0),
+        pendencia=snapshot_anterior.get("pendencia"),
+        motivo_id=snapshot_anterior.get("motivo_id"),
+        obs=snapshot_anterior.get("observacao"),
+    )
