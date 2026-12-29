@@ -41,7 +41,9 @@ app/build/
 data/*.db
 data/*.db-journal
 data/backups/
+data/croquis/
 app/data/*.db
+app/data/croquis/
 
 # ========== Backups de arquivo do editor ==========
 *.bak
