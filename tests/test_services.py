@@ -621,3 +621,56 @@ def test_dependencias_unificadas_e_fixadas() -> None:
     for dep in deps_toml:
         assert "==" in dep
         assert '"' not in dep and "," not in dep
+
+
+def test_hoje_avisa_antes_de_descartar_ao_trocar_bairro_atualiza_croqui_e_salva_obs(
+    temp_db: Path, tmp_path: Path
+) -> None:
+    from unittest.mock import MagicMock
+    import flet as ft
+    from app.views import hoje as hoje_view
+
+    b1 = bairro_service.criar("Bairro Sem Croqui")
+    b2 = bairro_service.criar("Bairro Com Croqui")
+    img = tmp_path / "croqui_b2.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xe0img")
+    bairro_service.salvar_croqui(b2, str(img))
+    config_service.definir("ultimo_bairro_hoje", str(b1))
+
+    dialogos_abertos: list[ft.AlertDialog] = []
+    page = MagicMock()
+    page.services = []
+    page.theme_mode = ft.ThemeMode.LIGHT
+    page.platform_brightness = ft.Brightness.LIGHT
+    page.show_dialog = lambda d: dialogos_abertos.append(d)
+
+    hoje_view.build(page)
+    campos = page._hoje_campos
+    btn_croqui = campos["bairro_ui"].controls[1]
+    assert btn_croqui.visible is False
+
+    # Edita quantidade e observação sem salvar
+    campos["qtd"].value = "12"
+    campos["obs"].value = "Observação de teste"
+    assert page._hoje_tem_alteracao_fn() is True
+
+    # Tenta trocar para b2 -> deve abrir diálogo de confirmação antes de descartar
+    campos["bairro"].value = str(b2)
+    campos["bairro"].on_select(None)
+    assert len(dialogos_abertos) == 1
+    assert campos["bairro"].value == str(b1)  # revertido até confirmar
+
+    # Clica em "Descartar" -> troca para b2 e botão do croqui fica visível
+    btn_descartar = dialogos_abertos[0].actions[1]
+    btn_descartar.on_click(None)
+    assert campos["bairro"].value == str(b2)
+    assert btn_croqui.visible is True
+
+    # Salva produção com observação em b2 e confirma persistência no banco
+    campos["qtd"].value = "18"
+    campos["obs"].value = "Rua principal concluída"
+    page._hoje_salvar_fn()
+    regs = producao_service.listar_producoes_do_dia(date.today())
+    reg_b2 = next(r for r in regs if r["bairro_id"] == b2)
+    assert reg_b2["quantidade"] == 18
+    assert reg_b2["observacao"] == "Rua principal concluída"

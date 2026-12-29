@@ -368,6 +368,12 @@ def main(page: ft.Page) -> None:
             return 0
 
     def _tem_alteracao_nao_salva() -> bool:
+        checar_fn = getattr(page, "_hoje_tem_alteracao_fn", None)
+        if callable(checar_fn):
+            try:
+                return bool(checar_fn())
+            except Exception:
+                return False
         dropdown = getattr(page, "_hoje_dropdown", None)
         if dropdown is None:
             return False

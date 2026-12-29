@@ -349,10 +349,43 @@ def build(page: ft.Page) -> ft.Control:
             }
         )
 
-        def _carregar_registro_selecionado(
-            b_id: int | None, ativ: str | None
-        ) -> None:
-            ativ_chave = (ativ or "").strip()
+        selecao_atual: dict = {
+            "bairro_id": bairro_salvo_id,
+            "atividade": atividade_inicial,
+        }
+        snapshot_salvo: dict = {
+            "quantidade": int(valores_iniciais.get("quantidade", 0) or 0),
+            "fechados": int(valores_iniciais.get("fechados", 0) or 0),
+            "resgatados": int(valores_iniciais.get("resgatados", 0) or 0),
+            "recusados": int(valores_iniciais.get("recusados", 0) or 0),
+            "observacao": (valores_iniciais.get("observacao") or "").strip(),
+        }
+
+        def _estado_atual_formulario() -> dict:
+            dados = extrair_valores_producao(campos)
+            return {
+                "quantidade": dados["quantidade"],
+                "fechados": dados["fechados"],
+                "resgatados": dados["resgatados"],
+                "recusados": dados["recusados"],
+                "observacao": (dados["observacao"] or "").strip(),
+            }
+
+        def _tem_alteracao_formulario() -> bool:
+            try:
+                return _estado_atual_formulario() != snapshot_salvo
+            except (ValueError, TypeError):
+                return True
+
+        def _aplicar_selecao(b_id: int | None, ativ: str | None) -> None:
+            selecao_atual["bairro_id"] = b_id
+            selecao_atual["atividade"] = ativ or "Tratamento"
+            if b_id is not None:
+                config_service.definir("ultimo_bairro_hoje", str(b_id))
+                campos["bairro"].value = str(b_id)
+            campos["atividade"].value = selecao_atual["atividade"]
+
+            ativ_chave = selecao_atual["atividade"].strip()
             prod_existente = next(
                 (
                     p
@@ -362,22 +395,117 @@ def build(page: ft.Page) -> ft.Control:
                 ),
                 None,
             )
-            if prod_existente:
-                atualizar_valores_formulario(campos, prod_existente)
-            else:
-                atualizar_valores_formulario(
-                    campos,
-                    {
-                        "quantidade": 0,
-                        "bairro_id": b_id,
-                        "atividade": ativ or "Tratamento",
-                    },
-                )
+            dados_alvo = (
+                prod_existente
+                if prod_existente
+                else {
+                    "quantidade": 0,
+                    "bairro_id": b_id,
+                    "atividade": selecao_atual["atividade"],
+                    "fechados": 0,
+                    "resgatados": 0,
+                    "recusados": 0,
+                    "observacao": "",
+                }
+            )
+            atualizar_valores_formulario(campos, dados_alvo)
+            snapshot_salvo.update(
+                {
+                    "quantidade": int(dados_alvo.get("quantidade", 0) or 0),
+                    "fechados": int(dados_alvo.get("fechados", 0) or 0),
+                    "resgatados": int(dados_alvo.get("resgatados", 0) or 0),
+                    "recusados": int(dados_alvo.get("recusados", 0) or 0),
+                    "observacao": (dados_alvo.get("observacao") or "").strip(),
+                }
+            )
+            page._hoje_produzido_salvo = snapshot_salvo["quantidade"]
+            campos["atualizar_croqui"]()
             page.update()
 
+        def _persistir_selecao(
+            b_id: int | None, ativ: str | None
+        ) -> int:
+            dados = extrair_valores_producao(campos)
+            producao_service.registrar_producao(
+                hoje,
+                tr.id,
+                dados["quantidade"],
+                bairro_id=b_id,
+                atividade=ativ,
+                fechados=dados["fechados"],
+                resgatados=dados["resgatados"],
+                recusados=dados["recusados"],
+                obs=dados["observacao"],
+            )
+            return dados["quantidade"]
+
+        def _tentar_trocar_selecao(
+            novo_bairro_id: int | None, nova_atividade: str | None
+        ) -> None:
+            if (
+                novo_bairro_id == selecao_atual["bairro_id"]
+                and (nova_atividade or "Tratamento") == selecao_atual["atividade"]
+            ):
+                campos["atualizar_croqui"]()
+                return
+
+            if not _tem_alteracao_formulario():
+                _aplicar_selecao(novo_bairro_id, nova_atividade)
+                return
+
+            # Reverte visualmente até o usuário decidir
+            if selecao_atual["bairro_id"] is not None:
+                campos["bairro"].value = str(selecao_atual["bairro_id"])
+            campos["atividade"].value = selecao_atual["atividade"]
+            campos["atualizar_croqui"]()
+            page.update()
+
+            def _salvar_e_trocar(ev) -> None:
+                page.pop_dialog()
+                try:
+                    _persistir_selecao(
+                        selecao_atual["bairro_id"], selecao_atual["atividade"]
+                    )
+                except ValueError as ex:
+                    snack(page, str(ex), tom="danger")
+                    return
+                if novo_bairro_id is not None:
+                    config_service.definir(
+                        "ultimo_bairro_hoje", str(novo_bairro_id)
+                    )
+                montar()
+                page.update()
+
+            def _descartar_e_trocar(ev) -> None:
+                page.pop_dialog()
+                _aplicar_selecao(novo_bairro_id, nova_atividade)
+
+            dialog = ft.AlertDialog(
+                title=ft.Text("Alteração não salva"),
+                content=ft.Text(
+                    "Você alterou os dados deste bairro sem salvar. "
+                    "Deseja salvar antes de trocar?"
+                ),
+                actions=[
+                    ft.TextButton(
+                        "Cancelar",
+                        height=ALTURA_TOQUE_MIN,
+                        on_click=lambda ev: page.pop_dialog(),
+                    ),
+                    ft.TextButton(
+                        "Descartar",
+                        height=ALTURA_TOQUE_MIN,
+                        on_click=_descartar_e_trocar,
+                    ),
+                    botao_primario(
+                        page, "Salvar e trocar", on_click=_salvar_e_trocar
+                    ),
+                ],
+            )
+            page.show_dialog(dialog)
+
         def ao_mudar_bairro(b_id: int) -> None:
-            config_service.definir("ultimo_bairro_hoje", str(b_id))
-            _carregar_registro_selecionado(b_id, campos["atividade"].value)
+            _tentar_trocar_selecao(b_id, selecao_atual["atividade"])
 
         campos = criar_campos_producao(
             page,
@@ -388,29 +516,22 @@ def build(page: ft.Page) -> ft.Control:
         )
 
         def ao_mudar_atividade(e) -> None:
-            val_b = campos["bairro"].value
-            b_id = int(val_b) if val_b else None
-            _carregar_registro_selecionado(b_id, campos["atividade"].value)
+            _tentar_trocar_selecao(
+                selecao_atual["bairro_id"], campos["atividade"].value
+            )
 
         campos["atividade"].on_select = ao_mudar_atividade
 
         def persistir_valores_atuais() -> int:
-            dados = extrair_valores_producao(campos)
-            producao_service.registrar_producao(
-                hoje,
-                tr.id,
-                dados["quantidade"],
-                bairro_id=dados["bairro_id"],
-                atividade=dados["atividade"],
-                fechados=dados["fechados"],
-                resgatados=dados["resgatados"],
-                recusados=dados["recusados"],
+            return _persistir_selecao(
+                selecao_atual["bairro_id"], selecao_atual["atividade"]
             )
-            return dados["quantidade"]
 
         page._hoje_dropdown = campos["qtd"]
-        page._hoje_produzido_salvo = produzido_hoje
+        page._hoje_produzido_salvo = snapshot_salvo["quantidade"]
+        page._hoje_tem_alteracao_fn = _tem_alteracao_formulario
         page._hoje_salvar_fn = persistir_valores_atuais
+        page._hoje_campos = campos
 
         def salvar(e) -> None:
             try:
@@ -570,6 +691,7 @@ def build(page: ft.Page) -> ft.Control:
                         campos["atividade"],
                         campos["qtd"],
                         campos["linha_contadores"],
+                        campos["obs"],
                         ft.Row(
                             [
                                 botao_primario(
