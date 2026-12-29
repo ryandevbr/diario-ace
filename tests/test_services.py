@@ -352,6 +352,39 @@ def test_producao_chave_data_bairro_atividade_permite_duas_atividades_e_atualiza
     }
 
 
+def test_funcoes_do_dia_somam_multiplos_bairros(temp_db: Path) -> None:
+    tr1 = tr_service.listar_trs(2026)[0]
+    b1 = bairro_service.criar("Bairro Um")
+    b2 = bairro_service.criar("Bairro Dois")
+    b3 = bairro_service.criar("Bairro Tres")
+    dia = date(2026, 1, 25)
+
+    producao_service.registrar_producao(
+        dia, tr1.id, 10, bairro_id=b1, fechados=2, resgatados=1, recusados=0
+    )
+    producao_service.registrar_producao(
+        dia, tr1.id, 15, bairro_id=b2, fechados=3, resgatados=2, recusados=1
+    )
+    producao_service.registrar_producao(
+        dia, tr1.id, 5, bairro_id=b3, fechados=1, resgatados=0, recusados=2
+    )
+
+    assert producao_service.producao_do_dia(dia) == 30
+    totais = producao_service.totais_do_dia(dia)
+    assert totais == {
+        "quantidade": 30,
+        "fechados": 6,
+        "resgatados": 3,
+        "recusados": 3,
+    }
+    comp = producao_service.producao_completa_do_dia(dia)
+    assert comp is not None
+    assert comp["quantidade"] == 30
+    assert comp["fechados"] == 6
+    assert comp["resgatados"] == 3
+    assert comp["recusados"] == 3
+
+
 def test_pdf_escapa_caracteres_especiais_e_relatorio_inclui_bairros_inativos(
     temp_db: Path, tmp_path: Path
 ) -> None:

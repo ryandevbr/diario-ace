@@ -99,11 +99,16 @@ def total_realizado(tr_id: int) -> int:
 
 
 def producao_do_dia(d: date) -> int | None:
+    """Retorna a soma de imóveis produzidos no dia, ou None se não houver registro."""
     with db_session() as conn:
         row = conn.execute(
-            "SELECT quantidade FROM producao WHERE data=?", (d.isoformat(),)
+            "SELECT COUNT(*) AS qtd_reg, COALESCE(SUM(quantidade), 0) AS total "
+            "FROM producao WHERE data=?",
+            (d.isoformat(),),
         ).fetchone()
-    return int(row["quantidade"]) if row else None
+    if not row or row["qtd_reg"] == 0:
+        return None
+    return int(row["total"])
 
 
 def listar_producoes_do_tr(tr_id: int) -> list[dict]:
@@ -142,12 +147,20 @@ def listar_motivos() -> list[tuple[int, str]]:
 
 
 def producao_completa_do_dia(d: date) -> dict | None:
-    """Retorna o registro de produção completo do dia, ou None."""
-    with db_session() as conn:
-        row = conn.execute(
-            "SELECT * FROM producao WHERE data=?", (d.isoformat(),)
-        ).fetchone()
-    return dict(row) if row else None
+    """Retorna resumo agregado da produção do dia (somando todos os registros)."""
+    registros = listar_producoes_do_dia(d)
+    if not registros:
+        return None
+    if len(registros) == 1:
+        return registros[0]
+
+    base = dict(registros[0])
+    base["quantidade"] = sum(int(r.get("quantidade", 0) or 0) for r in registros)
+    base["fechados"] = sum(int(r.get("fechados", 0) or 0) for r in registros)
+    base["resgatados"] = sum(int(r.get("resgatados", 0) or 0) for r in registros)
+    base["recusados"] = sum(int(r.get("recusados", 0) or 0) for r in registros)
+    base["registros"] = registros
+    return base
 
 
 def dias_sem_producao(ano: int, hoje: date | None = None) -> list[dict]:
@@ -204,15 +217,13 @@ def eficiencia_simples(quantidade: int, fechados: int, recusados: int) -> float:
 
 
 def totais_do_dia(d: date) -> dict[str, int]:
-    """Resumo do dia (fechados, resgatados, recusados)."""
-    p = producao_completa_do_dia(d)
-    if not p:
-        return {"fechados": 0, "resgatados": 0, "recusados": 0, "quantidade": 0}
+    """Resumo somado do dia (quantidade, fechados, resgatados, recusados)."""
+    registros = listar_producoes_do_dia(d)
     return {
-        "quantidade": p.get("quantidade", 0) or 0,
-        "fechados": p.get("fechados", 0) or 0,
-        "resgatados": p.get("resgatados", 0) or 0,
-        "recusados": p.get("recusados", 0) or 0,
+        "quantidade": sum(int(r.get("quantidade", 0) or 0) for r in registros),
+        "fechados": sum(int(r.get("fechados", 0) or 0) for r in registros),
+        "resgatados": sum(int(r.get("resgatados", 0) or 0) for r in registros),
+        "recusados": sum(int(r.get("recusados", 0) or 0) for r in registros),
     }
 
 def listar_producoes_do_dia(d: date) -> list[dict]:
