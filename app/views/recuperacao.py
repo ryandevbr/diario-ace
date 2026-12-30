@@ -323,8 +323,20 @@ def build(page: ft.Page) -> ft.Control:
         except quarteirao_service.QuarteiraoImportErro as ex:
             snack(page, str(ex), tom="danger")
             return
+        except FileNotFoundError:
+            snack(
+                page,
+                "A planilha selecionada não está disponível. Selecione novamente.",
+                tom="warning",
+            )
+            return
         except Exception as ex:
-            snack(page, f"Erro ao ler planilha: {ex}", tom="danger")
+            logger.exception("Erro ao ler planilha de quarteirões: %s", ex)
+            snack(
+                page,
+                "Não foi possível ler a planilha. Verifique se o arquivo é .xlsx válido.",
+                tom="danger",
+            )
             return
 
         bairros_novos = preview["bairros_novos"]
@@ -361,11 +373,18 @@ def build(page: ft.Page) -> ft.Control:
             res = quarteirao_service.importar_quarteiroes(
                 preview, criar_bairros_novos=bool(chk_criar.value)
             )
-            snack(
-                page,
-                f"Importados {plural(res['quarteiroes_salvos'], 'quarteirão', 'quarteirões')} "
-                f"({plural(res['ruas_salvas'], 'rua', 'ruas')}).",
-            )
+            if res["quarteiroes_salvos"] == 0 and res["ignorados_sem_bairro"] > 0:
+                snack(
+                    page,
+                    "Nenhum quarteirão importado: marque 'Criar bairros novos' para incluir os bairros da planilha.",
+                    tom="warning",
+                )
+            else:
+                snack(
+                    page,
+                    f"Importados {plural(res['quarteiroes_salvos'], 'quarteirão', 'quarteirões')} "
+                    f"({plural(res['ruas_salvas'], 'rua', 'ruas')}).",
+                )
             recarregar()
 
         dialog = ft.AlertDialog(

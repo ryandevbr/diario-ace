@@ -264,7 +264,12 @@ def build(page: ft.Page) -> ft.Control:
             )
             page.update()
         except Exception as ex:
-            snack(page, f"Erro ao carregar base de ruas: {ex}", tom="danger")
+            logger.exception("Erro ao carregar base de ruas iniciais: %s", ex)
+            snack(
+                page,
+                "Não foi possível carregar os dados iniciais de ruas.",
+                tom="danger",
+            )
 
     secao_base_ruas = card(
         page,

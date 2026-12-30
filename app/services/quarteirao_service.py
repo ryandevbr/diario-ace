@@ -7,6 +7,8 @@ import unicodedata
 
 from app.database import db_session
 from app.services import bairro_service
+from app.services.ruas_iniciais_dados import RUAS_INICIAIS
+from app.utils.files import normalizar_caminho_picker
 
 VALORES_VAZIOS = {"", "-", "—", "–", "n/a", "none", "null"}
 VALORES_VERDADEIROS = {"sim", "s", "1", "true", "yes", "x", "fixo"}
@@ -214,14 +216,19 @@ def ler_planilha_quarteiroes(caminho: str | Path) -> dict:
     """
     import openpyxl
 
-    caminho = Path(caminho)
-    if not caminho.exists():
-        raise QuarteiraoImportErro("Arquivo não encontrado.")
+    caminho_norm = normalizar_caminho_picker(str(caminho))
+    if not caminho_norm or not Path(caminho_norm).is_file():
+        raise QuarteiraoImportErro(
+            "Arquivo da planilha não encontrado. Selecione o arquivo novamente."
+        )
 
+    caminho = Path(caminho_norm)
     try:
         wb = openpyxl.load_workbook(caminho, read_only=True, data_only=True)
     except Exception as ex:
-        raise QuarteiraoImportErro(f"Não foi possível abrir o Excel: {ex}") from ex
+        raise QuarteiraoImportErro(
+            "Não foi possível abrir o arquivo Excel. Verifique se é um .xlsx válido."
+        ) from ex
 
     try:
         ws = wb.active
@@ -435,33 +442,28 @@ def importar_quarteiroes(
 
 
 def caminho_ruas_iniciais() -> Path:
-    """Localiza data/ruas_iniciais.json no desktop ou assets empacotados no Android."""
-    raiz_repo = Path(__file__).resolve().parent.parent.parent
-    candidatos = [
-        raiz_repo / "data" / "ruas_iniciais.json",
-        Path(__file__).resolve().parent.parent / "assets" / "ruas_iniciais.json",
-    ]
-    assets_env = os.environ.get("FLET_ASSETS_DIR")
-    if assets_env:
-        candidatos.append(Path(assets_env) / "ruas_iniciais.json")
-
-    for p in candidatos:
-        if p.is_file():
-            return p
-    return candidatos[0]
+    """Retorna o caminho da fonte JSON legível de referência no repositório."""
+    return Path(__file__).resolve().parent.parent / "assets" / "ruas_iniciais.json"
 
 
 def carregar_dados_iniciais(caminho: str | Path | None = None) -> dict:
-    """Insere/atualiza os quarteirões de ruas_iniciais.json sem duplicar."""
-    arq = Path(caminho) if caminho is not None else caminho_ruas_iniciais()
-    if not arq.is_file():
-        raise QuarteiraoImportErro(
-            f"Arquivo de dados iniciais não encontrado: {arq}"
-        )
+    """Insere/atualiza os quarteirões iniciais sem duplicar.
 
-    dados = json.loads(arq.read_text(encoding="utf-8"))
-    if not isinstance(dados, list):
-        raise QuarteiraoImportErro("Formato inválido em ruas_iniciais.json.")
+    Quando `caminho` é None, lê diretamente da estrutura Python embutida
+    (`RUAS_INICIAIS`), sem depender de arquivos soltos no APK Android.
+    """
+    if caminho is not None:
+        caminho_norm = normalizar_caminho_picker(str(caminho))
+        arq = Path(caminho_norm) if caminho_norm else Path(caminho)
+        if not arq.is_file():
+            raise QuarteiraoImportErro(
+                "Arquivo de dados iniciais não encontrado."
+            )
+        dados = json.loads(arq.read_text(encoding="utf-8"))
+        if not isinstance(dados, list):
+            raise QuarteiraoImportErro("Formato inválido no arquivo de ruas iniciais.")
+    else:
+        dados = list(RUAS_INICIAIS)
 
     registros: list[dict] = []
     for idx, item in enumerate(dados, start=1):

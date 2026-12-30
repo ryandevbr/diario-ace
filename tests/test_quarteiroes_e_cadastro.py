@@ -234,3 +234,68 @@ def test_carregar_dados_iniciais_ruas_json_e_idempotente(temp_db: Path) -> None:
     qs_2 = quarteirao_service.listar_quarteiroes_do_bairro(bairro["id"])
     assert len(qs_2) == 15
     assert sum(len(q["ruas"]) for q in qs_2) == total_ruas_1
+
+
+def test_ruas_iniciais_embutidas_batem_com_json_e_funcionam_sem_arquivo_no_apk(
+    tmp_path: Path, temp_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import json
+    from types import SimpleNamespace
+    from app.services.ruas_iniciais_dados import RUAS_INICIAIS
+    from app.utils import files as files_utils
+
+    # Fonte única JSON (app/assets/ruas_iniciais.json) idêntica à estrutura embutida
+    json_ref = quarteirao_service.caminho_ruas_iniciais()
+    assert json_ref.is_file()
+    assert json.loads(json_ref.read_text(encoding="utf-8")) == list(RUAS_INICIAIS)
+    assert not (Path(__file__).resolve().parent.parent / "data" / "ruas_iniciais.json").exists()
+
+    # Simula APK sem arquivo solto: carregar_dados_iniciais() ainda funciona 100%
+    monkeypatch.setattr(
+        quarteirao_service,
+        "caminho_ruas_iniciais",
+        lambda: tmp_path / "inexistente.json",
+    )
+    res = quarteirao_service.carregar_dados_iniciais()
+    assert res["quarteiroes_carregados"] == 15
+    assert res["ruas_salvas"] > 0
+
+    bairro = bairro_service.buscar_por_nome("Cachoeira do Vale")
+    assert bairro is not None
+    q9 = quarteirao_service.listar_ruas_do_quarteirao(bairro["id"], "9")
+    assert len(q9["ruas"]) == 5
+    assert [r["rua"] for r in q9["ruas"]] == [
+        "Av. Belo Horizonte",
+        "Rua Carijós",
+        "Rua Espírito Santo",
+        "Rua Tupis",
+        "Av. Minas Gerais",
+    ]
+
+    # Importação .xlsx via materializar_arquivo_picker com bytes (cenário Android)
+    import openpyxl
+
+    monkeypatch.setattr(files_utils, "default_db_dir", lambda: tmp_path)
+    xlsx_orig = tmp_path / "cdv_teste.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Bairro", "Quarteirão", "Rua 1", "Rua 2", "Rua 3"])
+    ws.append(["Cachoeira do Vale", 16, "Rua Nova A", "Rua Nova B", ""])
+    ws.append(["", 17, "Rua Sem Bairro", "", ""])
+    wb.save(xlsx_orig)
+    arq_picker = SimpleNamespace(
+        name="cdv_teste.xlsx",
+        path=r"\data\user\0\com.appveyor.flet\cache\file_picker\123\cdv_teste.xlsx",
+        bytes=xlsx_orig.read_bytes(),
+    )
+    copia = files_utils.materializar_arquivo_picker(arq_picker)
+    preview = quarteirao_service.ler_planilha_quarteiroes(copia)
+    assert preview["quarteiroes_novos"] == 1
+    assert len(preview["linhas_problema"]) == 1
+    assert preview["linhas_problema"][0] == (3, "Bairro vazio")
+
+    # Arquivo inválido gera erro claro em português
+    arq_ruim = tmp_path / "corrompido.xlsx"
+    arq_ruim.write_bytes(b"nao e excel")
+    with pytest.raises(quarteirao_service.QuarteiraoImportErro, match="Excel"):
+        quarteirao_service.ler_planilha_quarteiroes(arq_ruim)
