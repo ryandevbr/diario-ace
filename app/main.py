@@ -42,6 +42,7 @@ from app.views import (
     calculadora,
     calendario,
     config,
+    documentos,
     historico,
     hoje,
     meu_tr,
@@ -76,6 +77,7 @@ RENDERIZADORES_ABA = (
     calendario.build,
     historico.build,
     recuperacao.build,
+    documentos.build,
     calculadora.build,
     config.build,
 )
@@ -87,8 +89,9 @@ ABAS = (
     (3, "Calendário", ft.Icons.CALENDAR_MONTH_OUTLINED, ft.Icons.CALENDAR_MONTH),
     (4, "Histórico", ft.Icons.HISTORY_OUTLINED, ft.Icons.HISTORY),
     (5, "Recuperação", ft.Icons.LOCATION_ON_OUTLINED, ft.Icons.LOCATION_ON),
-    (6, "Calc. Larvicida", ft.Icons.WATER_DROP_OUTLINED, ft.Icons.WATER_DROP),
-    (7, "Configurações", ft.Icons.SETTINGS_OUTLINED, ft.Icons.SETTINGS),
+    (6, "Documentos", ft.Icons.FOLDER_OPEN_OUTLINED, ft.Icons.FOLDER_OPEN),
+    (7, "Calc. Larvicida", ft.Icons.WATER_DROP_OUTLINED, ft.Icons.WATER_DROP),
+    (8, "Configurações", ft.Icons.SETTINGS_OUTLINED, ft.Icons.SETTINGS),
 )
 
 

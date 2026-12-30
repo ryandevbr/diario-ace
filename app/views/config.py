@@ -138,8 +138,8 @@ def build(page: ft.Page) -> ft.Control:
             nome_arquivo=nome,
             dados_bytes=dados_bytes,
             allowed_extensions=["zip", "json"],
-            titulo_dialogo="Salvar backup (dados e croquis)",
-            msg_sucesso="Backup (com croquis) salvo com sucesso.",
+            titulo_dialogo="Salvar backup (dados, croquis e documentos)",
+            msg_sucesso="Backup (com croquis e documentos) salvo com sucesso.",
         )
 
     async def importar(e) -> None:
@@ -160,10 +160,15 @@ def build(page: ft.Page) -> ft.Control:
                 if resumo.get("croquis")
                 else ""
             )
+            docs_txt = (
+                f", {resumo.get('documento', 0)} documentos"
+                if resumo.get("documento")
+                else ""
+            )
             snack(
                 page,
                 f"Importado: {resumo['tr']} TRs, {resumo['producao']} produções, "
-                f"{resumo['evento']} eventos{croquis_txt}.",
+                f"{resumo['evento']} eventos{croquis_txt}{docs_txt}.",
             )
             novo_tema = config_service.obter("tema", TEMA_PADRAO)
             atualizar_global = getattr(page, "_atualizar_tema_global", None)
@@ -185,7 +190,7 @@ def build(page: ft.Page) -> ft.Control:
             title=ft.Text("Importar backup?"),
             content=ft.Text(
                 "Isso vai substituir TODOS os dados atuais e restaurar os croquis "
-                "dos bairros incluídos no arquivo (.zip ou .json). "
+                "e documentos incluídos no arquivo (.zip ou .json). "
                 "Faça um backup antes, se quiser preservar o que já existe.",
                 size=FONT_CORPO,
             ),
@@ -214,7 +219,7 @@ def build(page: ft.Page) -> ft.Control:
                 titulo_secao(page, "Backup"),
                 texto_legenda(
                     page,
-                    "Exporte seus dados e os croquis dos bairros em um arquivo ZIP.",
+                    "Exporte seus dados, croquis dos bairros e documentos em um arquivo ZIP.",
                 ),
                 ft.Row(
                     [

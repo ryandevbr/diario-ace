@@ -160,12 +160,26 @@ CREATE TABLE IF NOT EXISTS boletim_imoveis (
     FOREIGN KEY (boletim_id) REFERENCES boletim(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS documento (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo TEXT NOT NULL,
+    data TEXT NOT NULL,
+    observacao TEXT,
+    arquivo_path TEXT NOT NULL,
+    evento_id INTEGER,
+    criado_em TEXT NOT NULL,
+    FOREIGN KEY (evento_id) REFERENCES evento(id) ON DELETE SET NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_producao_data ON producao(data);
 CREATE INDEX IF NOT EXISTS idx_evento_data ON evento(data);
 CREATE INDEX IF NOT EXISTS idx_recuperacao_tr ON recuperacao(tr_id);
 CREATE INDEX IF NOT EXISTS idx_recuperacao_status ON recuperacao(tr_id, status);
 CREATE INDEX IF NOT EXISTS idx_bairro_ativo ON bairro(ativo);
 CREATE INDEX IF NOT EXISTS idx_boletim_data ON boletim(data);
+CREATE INDEX IF NOT EXISTS idx_documento_data ON documento(data);
+CREATE INDEX IF NOT EXISTS idx_documento_tipo ON documento(tipo);
+CREATE INDEX IF NOT EXISTS idx_documento_evento ON documento(evento_id);
 """
 
 MOTIVOS_PADRAO = (

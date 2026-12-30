@@ -8,24 +8,37 @@ import sys
 import zipfile
 
 from app.database import db_session, default_db_dir
-from app.services import bairro_service
+from app.services import bairro_service, documento_service
 
 logger = logging.getLogger(__name__)
 
 VERSAO_BACKUP = 1
 CHAVES_OBRIGATORIAS = ("tr", "producao", "evento", "motivo")
 EXTENSOES_CROQUI = (".pdf", ".jpg", ".jpeg", ".png")
+EXTENSOES_DOCUMENTO = documento_service.EXTENSOES_DOCUMENTO
 
 
-def _listar_arquivos_croquis(pasta: Path) -> list[Path]:
-    """Lista arquivos de croqui suportados (.pdf, .jpg, .jpeg, .png)."""
+def _listar_arquivos_por_extensao(
+    pasta: Path, extensoes: tuple[str, ...]
+) -> list[Path]:
+    """Lista arquivos de uma pasta filtrando pelas extensões suportadas."""
     if not pasta.exists():
         return []
     return sorted(
         arq
         for arq in pasta.iterdir()
-        if arq.is_file() and arq.suffix.lower() in EXTENSOES_CROQUI
+        if arq.is_file() and arq.suffix.lower() in extensoes
     )
+
+
+def _listar_arquivos_croquis(pasta: Path) -> list[Path]:
+    """Lista arquivos de croqui suportados (.pdf, .jpg, .jpeg, .png)."""
+    return _listar_arquivos_por_extensao(pasta, EXTENSOES_CROQUI)
+
+
+def _listar_arquivos_documentos(pasta: Path) -> list[Path]:
+    """Lista fotos de documentos suportadas (.jpg, .jpeg, .png, .webp)."""
+    return _listar_arquivos_por_extensao(pasta, EXTENSOES_DOCUMENTO)
 
 
 def exportar_para_dict() -> dict:
@@ -46,6 +59,9 @@ def exportar_para_dict() -> dict:
             dict(r)
             for r in conn.execute("SELECT * FROM quarteirao_rua").fetchall()
         ]
+        documentos = [
+            dict(r) for r in conn.execute("SELECT * FROM documento").fetchall()
+        ]
         configs = [dict(r) for r in conn.execute("SELECT * FROM config").fetchall()]
 
     return {
@@ -59,12 +75,13 @@ def exportar_para_dict() -> dict:
         "banco_horas": banco_horas,
         "recuperacao": recuperacoes,
         "quarteirao_rua": quarteirao_ruas,
+        "documento": documentos,
         "config": configs,
     }
 
 
 def exportar_para_arquivo(caminho: str | Path) -> Path:
-    """Cria um arquivo .zip contendo dados.json e os croquis (PDF/imagem)."""
+    """Cria um arquivo .zip contendo dados.json, croquis e fotos de documentos."""
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
     dados = exportar_para_dict()
@@ -72,11 +89,15 @@ def exportar_para_arquivo(caminho: str | Path) -> Path:
 
     croquis_dir = bairro_service.obter_diretorio_croquis()
     arquivos_croqui = _listar_arquivos_croquis(croquis_dir)
+    docs_dir = documento_service.obter_diretorio_documentos()
+    arquivos_doc = _listar_arquivos_documentos(docs_dir)
 
     with zipfile.ZipFile(caminho, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("dados.json", json_str)
         for arq in arquivos_croqui:
             zf.write(arq, arcname=f"croquis/{arq.name}")
+        for arq in arquivos_doc:
+            zf.write(arq, arcname=f"documentos/{arq.name}")
 
     return caminho
 
@@ -90,6 +111,7 @@ CAMPOS_OBRIGATORIOS_TABELA: dict[str, tuple[str, ...]] = {
     "banco_horas": ("id", "data", "horas", "tipo", "criado_em"),
     "recuperacao": ("id", "tr_id", "rua", "numero", "criado_em", "atualizado_em"),
     "quarteirao_rua": ("id", "bairro_id", "quarteirao", "rua", "rua_norm"),
+    "documento": ("id", "tipo", "data", "arquivo_path", "criado_em"),
     "config": ("chave",),
 }
 
@@ -127,8 +149,10 @@ def validar_backup(dados: dict) -> None:
                     )
 
 
-def _ler_croquis_do_zip(zf: zipfile.ZipFile) -> dict[str, bytes]:
-    """Lê os croquis (PDF/imagem) de croquis/ do ZIP em memória sem gravar em disco."""
+def _ler_pasta_do_zip(
+    zf: zipfile.ZipFile, pasta_zip: str, extensoes: tuple[str, ...]
+) -> dict[str, bytes]:
+    """Lê arquivos de uma subpasta do ZIP em memória sem gravar em disco."""
     arquivos: dict[str, bytes] = {}
     for member in zf.infolist():
         if member.is_dir():
@@ -136,12 +160,35 @@ def _ler_croquis_do_zip(zf: zipfile.ZipFile) -> dict[str, bytes]:
         partes = Path(member.filename).parts
         if (
             len(partes) == 2
-            and partes[0] == "croquis"
-            and Path(partes[1]).suffix.lower() in EXTENSOES_CROQUI
+            and partes[0] == pasta_zip
+            and Path(partes[1]).suffix.lower() in extensoes
         ):
             nome_arq = Path(partes[1]).name
             arquivos[nome_arq] = zf.read(member)
     return arquivos
+
+
+def _ler_croquis_do_zip(zf: zipfile.ZipFile) -> dict[str, bytes]:
+    """Lê os croquis (PDF/imagem) de croquis/ do ZIP em memória sem gravar em disco."""
+    return _ler_pasta_do_zip(zf, "croquis", EXTENSOES_CROQUI)
+
+
+def _ler_documentos_do_zip(zf: zipfile.ZipFile) -> dict[str, bytes]:
+    """Lê fotos de documentos de documentos/ do ZIP em memória sem gravar em disco."""
+    return _ler_pasta_do_zip(zf, "documentos", EXTENSOES_DOCUMENTO)
+
+
+def _gravar_documentos_extraidos(docs_em_memoria: dict[str, bytes]) -> set[str]:
+    """Grava fotos de documentos já validadas na pasta privada de documentos."""
+    if not docs_em_memoria:
+        return set()
+    docs_dir = documento_service.obter_diretorio_documentos()
+    extraidos: set[str] = set()
+    for nome_arq, conteudo in docs_em_memoria.items():
+        destino = docs_dir / nome_arq
+        destino.write_bytes(conteudo)
+        extraidos.add(nome_arq)
+    return extraidos
 
 
 def _gravar_croquis_extraidos(croquis_em_memoria: dict[str, bytes]) -> set[str]:
@@ -177,6 +224,7 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
     """
     caminho = Path(caminho)
     croquis_em_memoria: dict[str, bytes] = {}
+    docs_em_memoria: dict[str, bytes] = {}
 
     if caminho.suffix.lower() == ".zip" or zipfile.is_zipfile(caminho):
         with zipfile.ZipFile(caminho, "r") as zf:
@@ -189,6 +237,7 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
             dados = json.loads(conteudo_json)
             validar_backup(dados)
             croquis_em_memoria = _ler_croquis_do_zip(zf)
+            docs_em_memoria = _ler_documentos_do_zip(zf)
     else:
         dados = json.loads(caminho.read_text(encoding="utf-8"))
         validar_backup(dados)
@@ -197,9 +246,12 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
     banco_horas = dados.get("banco_horas")
     recuperacoes = dados.get("recuperacao")
     quarteirao_ruas = dados.get("quarteirao_rua")
+    documentos = dados.get("documento")
     configs = dados.get("config")
     croquis_dir = bairro_service.obter_diretorio_croquis()
+    docs_dir = documento_service.obter_diretorio_documentos()
     croquis_extraidos: set[str] = set()
+    docs_extraidos: set[str] = set()
 
     with db_session(commit=True) as conn:
         cur = conn.cursor()
@@ -209,6 +261,8 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
             cur.execute("DELETE FROM recuperacao")
             if isinstance(quarteirao_ruas, list):
                 cur.execute("DELETE FROM quarteirao_rua")
+            if isinstance(documentos, list):
+                cur.execute("DELETE FROM documento")
             cur.execute("DELETE FROM evento")
             cur.execute("DELETE FROM tr")
             cur.execute("DELETE FROM motivo")
@@ -374,8 +428,39 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
                         (chave_cfg, cfg.get("valor")),
                     )
 
-        # Grava croquis em disco somente após todas as inserções no banco passarem
+        # Grava croquis e fotos de documentos em disco somente após as inserções no banco
         croquis_extraidos = _gravar_croquis_extraidos(croquis_em_memoria)
+        docs_extraidos = _gravar_documentos_extraidos(docs_em_memoria)
+
+        if isinstance(documentos, list):
+            for doc in documentos:
+                arq_salvo = doc.get("arquivo_path") or ""
+                doc_local = ""
+                if arq_salvo:
+                    candidato = docs_dir / Path(arq_salvo).name
+                    if candidato.is_file():
+                        doc_local = str(candidato)
+                if not doc_local:
+                    logger.warning(
+                        "Arquivo de documento ausente no backup (id=%s): %s",
+                        doc.get("id"),
+                        arq_salvo,
+                    )
+                cur.execute(
+                    "INSERT OR REPLACE INTO documento "
+                    "(id, tipo, data, observacao, arquivo_path, evento_id, criado_em) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        doc["id"],
+                        doc["tipo"],
+                        doc["data"],
+                        doc.get("observacao"),
+                        doc_local,
+                        doc.get("evento_id"),
+                        doc["criado_em"],
+                    ),
+                )
+
         if isinstance(bairros, list):
             for b in bairros:
                 croqui_local = None
@@ -405,7 +490,9 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
         "bairro": len(bairros) if isinstance(bairros, list) else 0,
         "banco_horas": len(banco_horas) if isinstance(banco_horas, list) else 0,
         "recuperacao": len(recuperacoes) if isinstance(recuperacoes, list) else 0,
+        "documento": len(documentos) if isinstance(documentos, list) else 0,
         "croquis": len(croquis_extraidos),
+        "documentos_arquivos": len(docs_extraidos),
     }
 
 

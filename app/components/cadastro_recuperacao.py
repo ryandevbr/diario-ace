@@ -470,7 +470,7 @@ class CadastroRecuperacaoSequencial:
                 self._fechar_agora()
                 ir_fn = getattr(self.page, "_ir_para_aba", None)
                 if callable(ir_fn):
-                    ir_fn(7)
+                    ir_fn(8)
 
             return ft.Column(
                 spacing=SP_MD,

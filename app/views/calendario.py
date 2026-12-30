@@ -29,6 +29,13 @@ from app.components.ui import (
 )
 from app.services import banco_horas_service, evento_service, tr_service
 from app.utils.datas import de_br, para_br
+from app.views.documentos import abrir_formulario_documento
+
+TIPOS_EVENTO_COM_DOC: dict[str, str] = {
+    "atestado": "Atestado",
+    "folga": "Folga",
+    "falta": "Ocorrência",
+}
 
 FRACOES = [
     ("1.0", "Dia todo"),
@@ -167,9 +174,10 @@ def build(page: ft.Page) -> ft.Control:
             fracao = 1.0
 
         obs = (campo_obs.value or "").strip() or None
-        evento_service.adicionar_evento(d, dropdown_tipo.value, fracao, obs)
+        tipo_ev = dropdown_tipo.value
+        evento_id = evento_service.adicionar_evento(d, tipo_ev, fracao, obs)
 
-        if dropdown_tipo.value == "compensacao":
+        if tipo_ev == "compensacao":
             _sugerir_lancamento_bh(page, d, fracao, obs)
             campo_obs.value = ""
             carregar_eventos()
@@ -179,6 +187,13 @@ def build(page: ft.Page) -> ft.Control:
         snack(page, f"Evento salvo em {para_br(d)}.")
         campo_obs.value = ""
         carregar_eventos()
+        if tipo_ev in TIPOS_EVENTO_COM_DOC:
+            _sugerir_anexar_documento(
+                page,
+                evento_id=evento_id,
+                data_ev=d,
+                tipo_doc=TIPOS_EVENTO_COM_DOC[tipo_ev],
+            )
         page.update()
 
     carregar_eventos()
@@ -272,6 +287,42 @@ def _sugerir_lancamento_bh(
                 on_click=lambda ev: page.pop_dialog(),
             ),
             botao_primario(page, "Sim, lançar", on_click=confirmar),
+        ],
+    )
+    page.show_dialog(dialog)
+
+
+def _sugerir_anexar_documento(
+    page: ft.Page,
+    evento_id: int,
+    data_ev: date,
+    tipo_doc: str,
+) -> None:
+    """Após salvar folga/atestado/falta, oferece anexar foto de documento vinculada ao evento."""
+
+    def abrir_anexo(ev):
+        page.pop_dialog()
+        abrir_formulario_documento(
+            page,
+            tipo_inicial=tipo_doc,
+            data_inicial=data_ev,
+            evento_inicial_id=evento_id,
+        )
+
+    dialog = ft.AlertDialog(
+        title=ft.Text("Anexar documento?"),
+        content=ft.Text(
+            "Evento salvo! Deseja anexar a foto do comprovante "
+            f"({tipo_doc.lower()}) vinculada a este evento?",
+            size=FONT_CORPO,
+        ),
+        actions=[
+            ft.TextButton(
+                "Agora não",
+                height=ALTURA_TOQUE_MIN,
+                on_click=lambda ev: page.pop_dialog(),
+            ),
+            botao_primario(page, "Anexar foto", on_click=abrir_anexo),
         ],
     )
     page.show_dialog(dialog)
