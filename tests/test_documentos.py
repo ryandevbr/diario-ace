@@ -357,3 +357,30 @@ def test_picker_normaliza_caminho_android_e_copia_imediata_evita_perda_do_cache(
     )
     with pytest.raises(FileNotFoundError, match="Selecione novamente"):
         files_utils.materializar_arquivo_picker(arq_sumido)
+
+
+def test_altura_preview_documento_acompanha_proporcao_paisagem_e_retrato(
+    tmp_path: Path,
+):
+    from app.views.documentos import _calcular_altura_imagem
+
+    # Foto paisagem 16:9 -> altura proporcional bem menor que a largura (sem barra cinza)
+    paisagem = _criar_foto_teste(tmp_path / "paisagem.png", 1600, 900)
+    alt_paisagem = _calcular_altura_imagem(
+        paisagem.read_bytes(), largura_disponivel=320, altura_maxima=440
+    )
+    assert alt_paisagem == 180
+
+    # Foto retrato 3:4 -> altura proporcional maior que a largura
+    retrato = _criar_foto_teste(tmp_path / "retrato.png", 1200, 1600)
+    alt_retrato = _calcular_altura_imagem(
+        retrato.read_bytes(), largura_disponivel=320, altura_maxima=440
+    )
+    assert alt_retrato == 427
+
+    # Foto retrato muito longa -> limitada à altura máxima para não esconder ações
+    longa = _criar_foto_teste(tmp_path / "longa.png", 800, 2400)
+    alt_longa = _calcular_altura_imagem(
+        longa.read_bytes(), largura_disponivel=320, altura_maxima=440
+    )
+    assert alt_longa == 440

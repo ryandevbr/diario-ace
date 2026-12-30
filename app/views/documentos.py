@@ -1,7 +1,9 @@
 from datetime import date
+import io
 import logging
 from pathlib import Path
 from typing import Callable
+from PIL import Image
 import flet as ft
 
 from app.components.tema import (
@@ -64,6 +66,23 @@ def _ler_bytes_imagem(caminho: str | Path | None) -> bytes | None:
             return arq.read_bytes()
     except OSError:
         return None
+    return None
+
+
+def _calcular_altura_imagem(
+    dados_foto: bytes,
+    largura_disponivel: int,
+    altura_maxima: int = 440,
+) -> int | None:
+    """Calcula a altura proporcional a partir do aspect ratio real da imagem."""
+    try:
+        with Image.open(io.BytesIO(dados_foto)) as img:
+            largura, altura = img.size
+        if largura > 0 and altura > 0:
+            proporcional = int(round(largura_disponivel * (altura / float(largura))))
+            return max(80, min(proporcional, altura_maxima))
+    except Exception:
+        pass
     return None
 
 
@@ -455,13 +474,25 @@ def _abrir_visualizador_documento(
             _confirmar,
         )
 
+    largura_tela = getattr(page, "width", None) or 360
+    altura_tela = getattr(page, "height", None) or 720
+    largura_dialog = max(240, min(int(largura_tela) - 64, 420))
+    altura_max_img = max(220, min(int(altura_tela * 0.55), 460))
+
     dados_foto = _ler_bytes_imagem(arq_path)
     if dados_foto:
+        altura_img = _calcular_altura_imagem(
+            dados_foto,
+            largura_disponivel=largura_dialog,
+            altura_maxima=altura_max_img,
+        )
         area_imagem: ft.Control = ft.Container(
-            height=340,
-            bgcolor=pal.surface_alt,
+            width=largura_dialog,
+            height=altura_img,
+            bgcolor=None,
             border_radius=RAIO_CARD,
             clip_behavior=ft.ClipBehavior.HARD_EDGE,
+            alignment=ft.Alignment(0, 0),
             content=ft.InteractiveViewer(
                 min_scale=1.0,
                 max_scale=5.0,
@@ -473,8 +504,8 @@ def _abrir_visualizador_documento(
         )
     else:
         area_imagem = ft.Container(
-            height=180,
-            bgcolor=pal.surface_alt,
+            padding=SP_MD,
+            bgcolor=None,
             border_radius=RAIO_CARD,
             alignment=ft.Alignment(0, 0),
             content=ft.Text(
@@ -578,7 +609,7 @@ def _abrir_visualizador_documento(
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         ),
         content=ft.Container(
-            width=420,
+            width=largura_dialog,
             content=ft.Column(
                 meta_controles,
                 tight=True,
