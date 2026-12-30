@@ -1,4 +1,6 @@
 from datetime import datetime
+import json
+import os
 from pathlib import Path
 import re
 import unicodedata
@@ -429,4 +431,75 @@ def importar_quarteiroes(
         "ruas_salvas": ruas_salvas,
         "bairros_criados": sorted(bairros_criados, key=str.lower),
         "ignorados_sem_bairro": ignorados_sem_bairro,
+    }
+
+
+def caminho_ruas_iniciais() -> Path:
+    """Localiza data/ruas_iniciais.json no desktop ou assets empacotados no Android."""
+    raiz_repo = Path(__file__).resolve().parent.parent.parent
+    candidatos = [
+        raiz_repo / "data" / "ruas_iniciais.json",
+        Path(__file__).resolve().parent.parent / "assets" / "ruas_iniciais.json",
+    ]
+    assets_env = os.environ.get("FLET_ASSETS_DIR")
+    if assets_env:
+        candidatos.append(Path(assets_env) / "ruas_iniciais.json")
+
+    for p in candidatos:
+        if p.is_file():
+            return p
+    return candidatos[0]
+
+
+def carregar_dados_iniciais(caminho: str | Path | None = None) -> dict:
+    """Insere/atualiza os quarteirões de ruas_iniciais.json sem duplicar."""
+    arq = Path(caminho) if caminho is not None else caminho_ruas_iniciais()
+    if not arq.is_file():
+        raise QuarteiraoImportErro(
+            f"Arquivo de dados iniciais não encontrado: {arq}"
+        )
+
+    dados = json.loads(arq.read_text(encoding="utf-8"))
+    if not isinstance(dados, list):
+        raise QuarteiraoImportErro("Formato inválido em ruas_iniciais.json.")
+
+    registros: list[dict] = []
+    for idx, item in enumerate(dados, start=1):
+        if not isinstance(item, dict):
+            continue
+        bairro_nome = str(item.get("bairro") or "").strip()
+        quarteirao = _limpar_celula(item.get("quarteirao"))
+        ruas_brutas = item.get("ruas")
+        if not bairro_nome or not quarteirao or not isinstance(ruas_brutas, list):
+            continue
+
+        ruas_unicas: list[str] = []
+        vistas: set[str] = set()
+        for r in ruas_brutas:
+            limpa = _limpar_celula(r)
+            norm = normalizar_texto(limpa)
+            if norm in VALORES_VAZIOS or norm in vistas:
+                continue
+            vistas.add(norm)
+            ruas_unicas.append(limpa)
+
+        if not ruas_unicas:
+            continue
+
+        registros.append(
+            {
+                "linha": idx,
+                "bairro_nome": bairro_nome,
+                "bairro_norm": normalizar_texto(bairro_nome),
+                "quarteirao": quarteirao,
+                "ruas": ruas_unicas,
+                "percurso_fixo": bool(item.get("percurso_fixo", False)),
+            }
+        )
+
+    res = importar_quarteiroes({"registros": registros}, criar_bairros_novos=True)
+    return {
+        "quarteiroes_carregados": res["quarteiroes_salvos"],
+        "ruas_salvas": res["ruas_salvas"],
+        "bairros_criados": res["bairros_criados"],
     }

@@ -8,6 +8,7 @@ from app.components.tema import (
     SP_MD,
     SP_SM,
     TEMA_PADRAO,
+    plural,
     resolver_theme_mode,
     tokens,
 )
@@ -21,7 +22,7 @@ from app.components.ui import (
     texto_legenda,
     titulo_secao,
 )
-from app.services import backup_service, config_service
+from app.services import backup_service, config_service, quarteirao_service
 from app.utils.files import obter_file_picker
 from app.views.config_secoes import (
     criar_secao_bairros,
@@ -227,6 +228,46 @@ def build(page: ft.Page) -> ft.Control:
         ),
     )
 
+    # ============ SEÇÃO: Base de ruas ============
+    def carregar_ruas_iniciais(e) -> None:
+        try:
+            res = quarteirao_service.carregar_dados_iniciais()
+            recarregar_bairros()
+            snack(
+                page,
+                f"{plural(res['quarteiroes_carregados'], 'quarteirão carregado', 'quarteirões carregados')} "
+                f"({plural(res['ruas_salvas'], 'rua', 'ruas')}).",
+            )
+            page.update()
+        except Exception as ex:
+            snack(page, f"Erro ao carregar base de ruas: {ex}", tom="danger")
+
+    secao_base_ruas = card(
+        page,
+        ft.Column(
+            [
+                titulo_secao(page, "Base de ruas"),
+                texto_legenda(
+                    page,
+                    "Carrega os quarteirões iniciais (Cachoeira do Vale, Q1–Q15) "
+                    "para o cadastro guiado de recuperação, sem duplicar dados.",
+                ),
+                ft.Row(
+                    [
+                        botao_secundario(
+                            page,
+                            "Carregar dados iniciais",
+                            icone=ft.Icons.MAP_OUTLINED,
+                            on_click=carregar_ruas_iniciais,
+                            expand=True,
+                        )
+                    ]
+                ),
+            ],
+            spacing=SP_MD,
+        ),
+    )
+
     return container_tela(
         page,
         [
@@ -235,6 +276,7 @@ def build(page: ft.Page) -> ft.Control:
             ),
             secao_aparencia,
             secao_backup,
+            secao_base_ruas,
             secao_trs,
             secao_bairros,
             secao_banco_horas,

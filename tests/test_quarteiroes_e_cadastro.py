@@ -211,3 +211,26 @@ def test_cadastro_guiado_com_base_de_ruas_percurso_fixo_correcao_manual_e_backup
     backup_service.exportar_para_arquivo(arq_zip)
     backup_service.importar_de_arquivo(arq_zip, substituir=True)
     assert len(quarteirao_service.listar_ruas_do_quarteirao(b_id, "4")["ruas"]) == 3
+
+
+def test_carregar_dados_iniciais_ruas_json_e_idempotente(temp_db: Path) -> None:
+    res1 = quarteirao_service.carregar_dados_iniciais()
+    assert res1["quarteiroes_carregados"] == 15
+    assert "Cachoeira do Vale" in res1["bairros_criados"]
+
+    bairro = bairro_service.buscar_por_nome("Cachoeira do Vale")
+    assert bairro is not None
+    qs_1 = quarteirao_service.listar_quarteiroes_do_bairro(bairro["id"])
+    assert len(qs_1) == 15
+    q9 = quarteirao_service.listar_ruas_do_quarteirao(bairro["id"], "9")
+    assert len(q9["ruas"]) == 5
+    total_ruas_1 = sum(len(q["ruas"]) for q in qs_1)
+
+    # Carregar uma segunda vez atualiza sem duplicar quarteirões nem ruas
+    res2 = quarteirao_service.carregar_dados_iniciais()
+    assert res2["quarteiroes_carregados"] == 15
+    assert res2["bairros_criados"] == []
+
+    qs_2 = quarteirao_service.listar_quarteiroes_do_bairro(bairro["id"])
+    assert len(qs_2) == 15
+    assert sum(len(q["ruas"]) for q in qs_2) == total_ruas_1
