@@ -4,33 +4,33 @@
     "quarteirao": 1,
     "ruas": [
       "Av. Belo Horizonte",
-      "Rua Rio Corrente"
+      "Rio Corrente"
     ]
   },
   {
     "bairro": "Cachoeira do Vale",
     "quarteirao": 2,
     "ruas": [
-      "Rua Rio Corrente",
-      "Rua João Pedreiro",
-      "Rua Rio Araguaia"
+      "Rio Corrente",
+      "João Pedreiro",
+      "Rio Araguaia"
     ]
   },
   {
     "bairro": "Cachoeira do Vale",
     "quarteirao": 3,
     "ruas": [
-      "Rua Rio Araguaia",
-      "Rua João Pedreiro",
-      "Rua Rio Tietê"
+      "Rio Araguaia",
+      "João Pedreiro",
+      "Rio Tietê"
     ]
   },
   {
     "bairro": "Cachoeira do Vale",
     "quarteirao": 4,
     "ruas": [
-      "Rua Rio Tietê",
-      "Rua João Pedreiro",
+      "Rio Tietê",
+      "João Pedreiro",
       "Tv. Bartolomeu"
     ]
   },
@@ -39,8 +39,8 @@
     "quarteirao": 5,
     "ruas": [
       "Tv. Bartolomeu",
-      "Rua João Pedreiro",
-      "Rua Tamoios"
+      "João Pedreiro",
+      "Tamoios"
     ]
   },
   {
@@ -48,15 +48,15 @@
     "quarteirao": 6,
     "ruas": [
       "Av. Belo Horizonte",
-      "Rua João Pedreiro",
-      "Rua Rio Corrente"
+      "João Pedreiro",
+      "Rio Corrente"
     ]
   },
   {
     "bairro": "Cachoeira do Vale",
     "quarteirao": 7,
     "ruas": [
-      "Rua João Pedreiro",
+      "João Pedreiro",
       "Av. Belo Horizonte",
       "Travessa Faioli"
     ]
@@ -65,8 +65,8 @@
     "bairro": "Cachoeira do Vale",
     "quarteirao": 8,
     "ruas": [
-      "Rua João Pedreiro",
-      "Rua Tupis",
+      "João Pedreiro",
+      "Tupis",
       "Travessa Faioli",
       "Av. Minas Gerais"
     ]
@@ -76,9 +76,9 @@
     "quarteirao": 9,
     "ruas": [
       "Av. Belo Horizonte",
-      "Rua Carijós",
-      "Rua Espírito Santo",
-      "Rua Tupis",
+      "Carijós",
+      "Espírito Santo",
+      "Tupis",
       "Av. Minas Gerais"
     ]
   },
@@ -86,20 +86,20 @@
     "bairro": "Cachoeira do Vale",
     "quarteirao": 10,
     "ruas": [
-      "Rua Espírito Santo",
-      "Rua Carijós",
-      "Rua Guanabara",
-      "Rua Tupis"
+      "Espírito Santo",
+      "Carijós",
+      "Guanabara",
+      "Tupis"
     ]
   },
   {
     "bairro": "Cachoeira do Vale",
     "quarteirao": 11,
     "ruas": [
-      "Rua Carijós",
+      "Carijós",
       "Av. Minas Gerais",
-      "Rua Tupis",
-      "Rua Guanabara"
+      "Tupis",
+      "Guanabara"
     ]
   },
   {
@@ -107,18 +107,18 @@
     "quarteirao": 12,
     "ruas": [
       "Av. Minas Gerais",
-      "Rua Carijós",
-      "Rua Tupis",
-      "Rua João Pedreiro"
+      "Carijós",
+      "Tupis",
+      "João Pedreiro"
     ]
   },
   {
     "bairro": "Cachoeira do Vale",
     "quarteirao": 13,
     "ruas": [
-      "Rua Tamôios",
-      "Rua Carijós",
-      "Rua João Pedreiro",
+      "Tamôios",
+      "Carijós",
+      "João Pedreiro",
       "Av. Minas Gerais"
     ]
   },
@@ -126,9 +126,9 @@
     "bairro": "Cachoeira do Vale",
     "quarteirao": 14,
     "ruas": [
-      "Rua Guanabara",
-      "Rua Tamôios",
-      "Rua Carijós",
+      "Guanabara",
+      "Tamôios",
+      "Carijós",
       "Av. Minas Gerais"
     ]
   },
@@ -136,10 +136,393 @@
     "bairro": "Cachoeira do Vale",
     "quarteirao": 15,
     "ruas": [
-      "Rua Tamôios",
-      "Rua Carijós",
-      "Rua Espírito Santo",
-      "Rua Guanabara"
+      "Tamôios",
+      "Carijós",
+      "Espírito Santo",
+      "Guanabara"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 16,
+    "ruas": [
+      "Av. Belo Horizonte",
+      "Espírito Santo",
+      "Tamôios",
+      "Carijós"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 17,
+    "ruas": [
+      "Av. Belo Horizonte",
+      "Guanabara",
+      "Tupinambas",
+      "Tamôios"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 18,
+    "ruas": [
+      "Guanabara",
+      "Tupinambas",
+      "Tamôios",
+      "Av. Minas Gerais"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 19,
+    "ruas": [
+      "Av. Minas Gerais",
+      "Tv. Bandeirantes",
+      "João Pedreiro",
+      "Tamôios"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 20,
+    "ruas": [
+      "Tamôios",
+      "João Pedreiro",
+      "Tv. Bandeirantes"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 21,
+    "ruas": [
+      "Tv. Bandeirantes",
+      "Av. Minas Gerais",
+      "Tupinambas"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 22,
+    "ruas": [
+      "Tupinambas",
+      "Av. Minas Gerais"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 23,
+    "ruas": [
+      "Av. Minas Gerais",
+      "Tupinambas",
+      "Guanabara",
+      "Guarani"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 24,
+    "ruas": [
+      "Av. Belo Horizonte",
+      "Guarani",
+      "Guanabara",
+      "Tupinambas"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 25,
+    "ruas": [
+      "Guarani",
+      "Guanabara"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 26,
+    "ruas": [
+      "Guanabara",
+      "Guarani",
+      "Av. Belo Horizonte"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 27,
+    "ruas": [
+      "Guanabara",
+      "Av. Belo Horizonte"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 28,
+    "ruas": [
+      "Av. Belo Horizonte",
+      "Guarani",
+      "Goiás"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 29,
+    "ruas": [
+      "Guarani",
+      "Av. Belo Horizonte",
+      "Tupinambas",
+      "Goiás"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 30,
+    "ruas": [
+      "Guarani",
+      "Goiás",
+      "Tupinambas",
+      "Ceará"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 31,
+    "ruas": [
+      "Paraíba",
+      "Ceará",
+      "Tupinambas"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 32,
+    "ruas": []
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 33,
+    "ruas": [
+      "Paraíba",
+      "Ceará"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 34,
+    "ruas": [
+      "Ceará",
+      "Tupinambas",
+      "Goiás",
+      "Tamôios"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 35,
+    "ruas": [
+      "Goiás",
+      "Tupinambas",
+      "Av. Belo Horizonte",
+      "Carijos"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 36,
+    "ruas": [
+      "Ceará",
+      "Tamoios",
+      "Goiás",
+      "Av. Belo Horizonte",
+      "Dom Pedro II",
+      "Bahia",
+      "Duque de Caxias"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 37,
+    "ruas": [
+      "Dom Pedro II",
+      "Nova Era",
+      "Bahia"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 38,
+    "ruas": [
+      "Bahia",
+      "Nova Era",
+      "Av. Belo Horizonte"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 39,
+    "ruas": [
+      "Bahia",
+      "Av. Belo Horizonte",
+      "Guajajaras",
+      "Nova Era"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 40,
+    "ruas": [
+      "Dom Pedro II",
+      "Bahia",
+      "Nova Era",
+      "Guajajaras"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 41,
+    "ruas": [
+      "Duque de Caxias",
+      "Bahia",
+      "Dom Pedro II",
+      "Guajajaras"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 42,
+    "ruas": [
+      "Piauí",
+      "Bahia",
+      "Duque de Caxias",
+      "Guajajaras"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 43,
+    "ruas": [
+      "Piauí",
+      "Guajajaras",
+      "Tv. São Jorge Batista"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 44,
+    "ruas": [
+      "Duque de Caxias",
+      "Bahia",
+      "Vale Verde"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 45,
+    "ruas": [
+      "Santa Mônica",
+      "Bahia",
+      "Tv. São Jorge Batista",
+      "Tapajós",
+      "Tv. Pascoal Moreira"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 46,
+    "ruas": [
+      "Guajajaras",
+      "Nova Era",
+      "São Vicente de Paula",
+      "Tapajós",
+      "Borba Gato"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 47,
+    "ruas": [
+      "Guajajaras",
+      "Av. Belo Horizonte",
+      "Tv. Fernão Dias",
+      "Nova Era"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 48,
+    "ruas": [
+      "São Vicente de Paula",
+      "Tv. Fernão Dias",
+      "Av. Belo Horizonte",
+      "Tapajós"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 49,
+    "ruas": [
+      "Tapajós",
+      "Tv. Cabral Lemos",
+      "Av. Belo Horizonte",
+      "Av. Belo Horizonte",
+      "Rondônia",
+      "Tv. Pascoal Moreira",
+      "Tv. Âtonio Dias"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 50,
+    "ruas": [
+      "Rondônia"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 51,
+    "ruas": [
+      "São Lucas",
+      "Tv. São Jorge"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 52,
+    "ruas": [
+      "Tv. São Jorge"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 53,
+    "ruas": [
+      "Tv. São Jorge",
+      "Rondônia",
+      "Santa Brígida"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 54,
+    "ruas": [
+      "Santa Brígida",
+      "Rondônia",
+      "Roraima"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 55,
+    "ruas": [
+      "Roraima",
+      "Rondônia"
+    ]
+  },
+  {
+    "bairro": "Cachoeira do Vale",
+    "quarteirao": 56,
+    "ruas": [
+      "Roraima",
+      "Rondônia",
+      "Av. Belo Horizonte"
     ]
   }
 ]

@@ -257,11 +257,26 @@ def build(page: ft.Page) -> ft.Control:
         try:
             res = quarteirao_service.carregar_dados_iniciais()
             recarregar_bairros()
-            snack(
-                page,
-                f"{plural(res['quarteiroes_carregados'], 'quarteirão carregado', 'quarteirões carregados')} "
-                f"({plural(res['ruas_salvas'], 'rua', 'ruas')}).",
+            tot_q = plural(
+                res["total_quarteiroes_base"], "quarteirão", "quarteirões"
             )
+            tot_r = plural(res["total_ruas_base"], "rua", "ruas")
+            if not res["alterado"]:
+                snack(
+                    page,
+                    f"Base já está atualizada ({tot_q} e {tot_r} no total). Nenhuma alteração.",
+                )
+            else:
+                novos_q = plural(
+                    res["quarteiroes_novos"],
+                    "quarteirão novo",
+                    "quarteirões novos",
+                )
+                novas_r = plural(res["ruas_novas"], "rua nova", "ruas novas")
+                snack(
+                    page,
+                    f"Carregados {novos_q} e {novas_r}. Total na base: {tot_q} e {tot_r}.",
+                )
             page.update()
         except Exception as ex:
             logger.exception("Erro ao carregar base de ruas iniciais: %s", ex)
@@ -278,7 +293,7 @@ def build(page: ft.Page) -> ft.Control:
                 titulo_secao(page, "Base de ruas"),
                 texto_legenda(
                     page,
-                    "Carrega os quarteirões iniciais (Cachoeira do Vale, Q1–Q15) "
+                    "Carrega os dados embutidos no app (Cachoeira do Vale, Q1–Q56) "
                     "para o cadastro guiado de recuperação, sem duplicar dados.",
                 ),
                 ft.Row(

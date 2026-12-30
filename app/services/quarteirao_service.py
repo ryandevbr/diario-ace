@@ -449,8 +449,9 @@ def caminho_ruas_iniciais() -> Path:
 def carregar_dados_iniciais(caminho: str | Path | None = None) -> dict:
     """Insere/atualiza os quarteirões iniciais sem duplicar.
 
-    Quando `caminho` é None, lê diretamente da estrutura Python embutida
-    (`RUAS_INICIAIS`), sem depender de arquivos soltos no APK Android.
+    Se `caminho` for informado, lê o JSON indicado. Caso contrário, lê
+    `app/assets/ruas_iniciais.json` se existir em disco (ex.: desenvolvimento)
+    e faz fallback para a estrutura Python embutida (`RUAS_INICIAIS`, usada no APK).
     """
     if caminho is not None:
         caminho_norm = normalizar_caminho_picker(str(caminho))
@@ -463,9 +464,16 @@ def carregar_dados_iniciais(caminho: str | Path | None = None) -> dict:
         if not isinstance(dados, list):
             raise QuarteiraoImportErro("Formato inválido no arquivo de ruas iniciais.")
     else:
-        dados = list(RUAS_INICIAIS)
+        arq_ref = caminho_ruas_iniciais()
+        if arq_ref.is_file():
+            dados = json.loads(arq_ref.read_text(encoding="utf-8"))
+            if not isinstance(dados, list):
+                dados = list(RUAS_INICIAIS)
+        else:
+            dados = list(RUAS_INICIAIS)
 
     registros: list[dict] = []
+    bairros_alvo: set[str] = set()
     for idx, item in enumerate(dados, start=1):
         if not isinstance(item, dict):
             continue
@@ -475,6 +483,7 @@ def carregar_dados_iniciais(caminho: str | Path | None = None) -> dict:
         if not bairro_nome or not quarteirao or not isinstance(ruas_brutas, list):
             continue
 
+        bairros_alvo.add(normalizar_texto(bairro_nome))
         ruas_unicas: list[str] = []
         vistas: set[str] = set()
         for r in ruas_brutas:
@@ -499,9 +508,41 @@ def carregar_dados_iniciais(caminho: str | Path | None = None) -> dict:
             }
         )
 
+    def _contar_base_bairros() -> tuple[int, int]:
+        ids = [
+            int(b["id"])
+            for b in bairro_service.listar_todos()
+            if normalizar_texto(b["nome"]) in bairros_alvo
+        ]
+        if not ids:
+            return 0, 0
+        placeholders = ",".join("?" for _ in ids)
+        with db_session() as conn:
+            q_cnt = conn.execute(
+                f"SELECT COUNT(DISTINCT bairro_id || ':' || quarteirao) "
+                f"FROM quarteirao_rua WHERE bairro_id IN ({placeholders})",
+                ids,
+            ).fetchone()[0]
+            r_cnt = conn.execute(
+                f"SELECT COUNT(*) FROM quarteirao_rua "
+                f"WHERE bairro_id IN ({placeholders})",
+                ids,
+            ).fetchone()[0]
+        return int(q_cnt), int(r_cnt)
+
+    q_antes, r_antes = _contar_base_bairros()
     res = importar_quarteiroes({"registros": registros}, criar_bairros_novos=True)
+    q_depois, r_depois = _contar_base_bairros()
+
+    q_novos = max(0, q_depois - q_antes)
+    r_novas = max(0, r_depois - r_antes)
     return {
         "quarteiroes_carregados": res["quarteiroes_salvos"],
         "ruas_salvas": res["ruas_salvas"],
         "bairros_criados": res["bairros_criados"],
+        "quarteiroes_novos": q_novos,
+        "ruas_novas": r_novas,
+        "total_quarteiroes_base": q_depois,
+        "total_ruas_base": r_depois,
+        "alterado": q_novos > 0 or r_novas > 0,
     }

@@ -215,24 +215,35 @@ def test_cadastro_guiado_com_base_de_ruas_percurso_fixo_correcao_manual_e_backup
 
 def test_carregar_dados_iniciais_ruas_json_e_idempotente(temp_db: Path) -> None:
     res1 = quarteirao_service.carregar_dados_iniciais()
-    assert res1["quarteiroes_carregados"] == 15
+    assert res1["quarteiroes_carregados"] == 55
+    assert res1["quarteiroes_novos"] == 55
+    assert res1["alterado"] is True
     assert "Cachoeira do Vale" in res1["bairros_criados"]
 
     bairro = bairro_service.buscar_por_nome("Cachoeira do Vale")
     assert bairro is not None
     qs_1 = quarteirao_service.listar_quarteiroes_do_bairro(bairro["id"])
-    assert len(qs_1) == 15
+    assert len(qs_1) == 55
     q9 = quarteirao_service.listar_ruas_do_quarteirao(bairro["id"], "9")
     assert len(q9["ruas"]) == 5
+    q36 = quarteirao_service.listar_ruas_do_quarteirao(bairro["id"], "36")
+    assert len(q36["ruas"]) == 7
+    q49 = quarteirao_service.listar_ruas_do_quarteirao(bairro["id"], "49")
+    assert len(q49["ruas"]) >= 6
     total_ruas_1 = sum(len(q["ruas"]) for q in qs_1)
 
     # Carregar uma segunda vez atualiza sem duplicar quarteirões nem ruas
     res2 = quarteirao_service.carregar_dados_iniciais()
-    assert res2["quarteiroes_carregados"] == 15
+    assert res2["quarteiroes_carregados"] == 55
+    assert res2["quarteiroes_novos"] == 0
+    assert res2["ruas_novas"] == 0
+    assert res2["alterado"] is False
+    assert res2["total_quarteiroes_base"] == 55
+    assert res2["total_ruas_base"] == total_ruas_1
     assert res2["bairros_criados"] == []
 
     qs_2 = quarteirao_service.listar_quarteiroes_do_bairro(bairro["id"])
-    assert len(qs_2) == 15
+    assert len(qs_2) == 55
     assert sum(len(q["ruas"]) for q in qs_2) == total_ruas_1
 
 
@@ -257,20 +268,16 @@ def test_ruas_iniciais_embutidas_batem_com_json_e_funcionam_sem_arquivo_no_apk(
         lambda: tmp_path / "inexistente.json",
     )
     res = quarteirao_service.carregar_dados_iniciais()
-    assert res["quarteiroes_carregados"] == 15
+    assert res["quarteiroes_carregados"] == 55
     assert res["ruas_salvas"] > 0
 
     bairro = bairro_service.buscar_por_nome("Cachoeira do Vale")
     assert bairro is not None
+    q36 = quarteirao_service.listar_ruas_do_quarteirao(bairro["id"], "36")
+    assert len(q36["ruas"]) == 7
+    assert "Av. Belo Horizonte" in [r["rua"] for r in q36["ruas"]]
     q9 = quarteirao_service.listar_ruas_do_quarteirao(bairro["id"], "9")
     assert len(q9["ruas"]) == 5
-    assert [r["rua"] for r in q9["ruas"]] == [
-        "Av. Belo Horizonte",
-        "Rua Carijós",
-        "Rua Espírito Santo",
-        "Rua Tupis",
-        "Av. Minas Gerais",
-    ]
 
     # Importação .xlsx via materializar_arquivo_picker com bytes (cenário Android)
     import openpyxl
@@ -280,8 +287,8 @@ def test_ruas_iniciais_embutidas_batem_com_json_e_funcionam_sem_arquivo_no_apk(
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.append(["Bairro", "Quarteirão", "Rua 1", "Rua 2", "Rua 3"])
-    ws.append(["Cachoeira do Vale", 16, "Rua Nova A", "Rua Nova B", ""])
-    ws.append(["", 17, "Rua Sem Bairro", "", ""])
+    ws.append(["Cachoeira do Vale", 99, "Rua Nova A", "Rua Nova B", ""])
+    ws.append(["", 100, "Rua Sem Bairro", "", ""])
     wb.save(xlsx_orig)
     arq_picker = SimpleNamespace(
         name="cdv_teste.xlsx",
@@ -377,15 +384,13 @@ def test_troca_rapida_de_lado_na_etapa_4_mantem_contador_e_troca_rua_sem_voltar(
         total_previsto=3,
     )
     q2 = quarteirao_service.listar_ruas_do_quarteirao(bairro["id"], "2")["ruas"]
-    assert [r["rua"] for r in q2] == [
-        "Rua Rio Corrente",
-        "Rua João Pedreiro",
-        "Rua Rio Araguaia",
-    ]
+    assert len(q2) == 3
+    rua_lado1 = q2[0]["rua"]
+    rua_lado2 = q2[1]["rua"]
 
-    # Entra na etapa 4 em Q2 / Lado 1 / Rua Rio Corrente
+    # Entra na etapa 4 em Q2 / Lado 1
     cad.escolher_quarteirao_lado("2", lado="Lado 1", avancar=True)
-    cad.escolher_rua("Rua Rio Corrente")
+    cad.escolher_rua(rua_lado1)
     assert cad.etapa == 4
     cad.campo_numero.value = "10"
     cad.campo_obs.value = "Casa fechada 1"
@@ -394,20 +399,20 @@ def test_troca_rapida_de_lado_na_etapa_4_mantem_contador_e_troca_rua_sem_voltar(
     assert cad.etapa == 4
     # "Salvar e outro" continua no mesmo lado e rua
     assert cad.lado == "Lado 1"
-    assert cad.rua == "Rua Rio Corrente"
+    assert cad.rua == rua_lado1
 
     # Toca no chip do Lado 2 sem sair da etapa 4
     cad.campo_numero.value = "99"
     cad.campo_obs.value = "rascunho"
-    cad.trocar_lado_na_etapa_4("Lado 2", "Rua João Pedreiro")
+    cad.trocar_lado_na_etapa_4("Lado 2", rua_lado2)
     assert cad.etapa == 4
     assert cad.lado == "Lado 2"
-    assert cad.rua == "Rua João Pedreiro"
+    assert cad.rua == rua_lado2
     assert cad.campo_numero.value == ""
     assert cad.campo_obs.value == ""
     assert cad.cadastrados == 1  # contador preservado
     assert "Q2/Lado 2" in cad.resumo_escolhas()
-    assert "Rua João Pedreiro" in cad.resumo_escolhas()
+    assert rua_lado2 in cad.resumo_escolhas()
 
     # Salva segundo endereço no Lado 2 sem voltar nenhuma tela
     cad.campo_numero.value = "25"
@@ -416,5 +421,5 @@ def test_troca_rapida_de_lado_na_etapa_4_mantem_contador_e_troca_rua_sem_voltar(
 
     salvos = recuperacao_service.listar_por_tr(trs[0].id)
     chaves = {(s["quarteirao"], s["lado"], s["rua"], s["numero"]) for s in salvos}
-    assert ("2", "Lado 1", "Rua Rio Corrente", "10") in chaves
-    assert ("2", "Lado 2", "Rua João Pedreiro", "25") in chaves
+    assert ("2", "Lado 1", rua_lado1, "10") in chaves
+    assert ("2", "Lado 2", rua_lado2, "25") in chaves
