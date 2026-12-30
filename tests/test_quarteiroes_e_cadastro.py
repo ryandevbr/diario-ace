@@ -299,3 +299,61 @@ def test_ruas_iniciais_embutidas_batem_com_json_e_funcionam_sem_arquivo_no_apk(
     arq_ruim.write_bytes(b"nao e excel")
     with pytest.raises(quarteirao_service.QuarteiraoImportErro, match="Excel"):
         quarteirao_service.ler_planilha_quarteiroes(arq_ruim)
+
+
+def test_cadastro_recuperacao_oferece_todos_quarteiroes_e_lados_ate_8_e_q20_fora_da_base(
+    temp_db: Path,
+):
+    from app.components.cadastro_recuperacao import (
+        _opcoes_lados,
+        _proximo_lado_sugerido,
+    )
+
+    quarteirao_service.carregar_dados_iniciais()
+    bairro = bairro_service.buscar_por_nome("Cachoeira do Vale")
+    assert bairro is not None
+
+    # Lados sem teto de 4: mínimo 8 lados, e se a base tiver mais, acompanha
+    assert _opcoes_lados(5) == [f"Lado {i}" for i in range(1, 9)]
+    assert _opcoes_lados(10) == [f"Lado {i}" for i in range(1, 11)]
+    assert _proximo_lado_sugerido("Lado 4", total_lados=5) == "Lado 5"
+    assert _proximo_lado_sugerido("Lado 5", total_lados=5) == "Lado 1"
+
+    trs = tr_service.listar_trs(2026)
+    page, _ = _mock_page()
+
+    # CDV Q9 com Lado 5 e uma das 5 ruas da base
+    cad = abrir_cadastro_recuperacao(
+        page,
+        tr_id=trs[0].id,
+        bairro_id=bairro["id"],
+        bairro_nome=bairro["nome"],
+    )
+    cad.escolher_quarteirao_lado("9", lado="Lado 5", avancar=True)
+    assert cad.etapa == 3
+    q9 = quarteirao_service.listar_ruas_do_quarteirao(bairro["id"], "9")
+    assert len(q9["ruas"]) == 5
+    cad.escolher_rua(q9["ruas"][4]["rua"])  # Av. Minas Gerais
+    assert cad.etapa == 4
+    cad.campo_numero.value = "120"
+    cad.campo_obs.value = "Portão trancado"
+    assert cad.salvar_atual() is True
+
+    # Quarteirão fora da base (20) com Lado 7 e rua digitada manualmente
+    cad2 = abrir_cadastro_recuperacao(
+        page,
+        tr_id=trs[0].id,
+        bairro_id=bairro["id"],
+        bairro_nome=bairro["nome"],
+    )
+    cad2.escolher_quarteirao_lado("20", lado="Lado 7", avancar=True)
+    assert cad2.etapa == 3
+    cad2.escolher_rua("Rua Nova do Q20")
+    cad2.campo_numero.value = "45B"
+    cad2.campo_obs.value = ""
+    assert cad2.salvar_atual() is True
+
+    salvos = recuperacao_service.listar_por_tr(trs[0].id)
+    chaves = {(s["quarteirao"], s["lado"], s["rua"], s["numero"]) for s in salvos}
+    assert ("9", "Lado 5", "Av. Minas Gerais", "120") in chaves
+    assert ("20", "Lado 7", "Rua Nova do Q20", "45B") in chaves

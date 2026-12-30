@@ -40,7 +40,7 @@ from app.utils.datas import para_br
 logger = logging.getLogger(__name__)
 
 LADOS = [f"Lado {i}" for i in range(1, 9)]
-LADOS_RAPIDOS = ("Lado 1", "Lado 2", "Lado 3", "Lado 4")
+LADOS_MIN_CHIPS = 8
 QUARTEIROES = [str(i) for i in range(1, 61)]
 ALTURA_ITEM_LISTA = 56
 
@@ -97,11 +97,26 @@ def _ordenar_bairros_por_uso(
     )
 
 
-def _proximo_lado_sugerido(lado_atual: str) -> str:
-    if lado_atual in LADOS_RAPIDOS:
-        idx = LADOS_RAPIDOS.index(lado_atual)
-        return LADOS_RAPIDOS[(idx + 1) % len(LADOS_RAPIDOS)]
-    return "Lado 1"
+def _extrair_numero_lado(lado: str) -> int:
+    partes = (lado or "").strip().split()
+    for p in reversed(partes):
+        if p.isdigit():
+            return max(1, int(p))
+    return 1
+
+
+def _opcoes_lados(total_ruas_base: int = 0, lado_atual: str = "Lado 1") -> list[str]:
+    """Retorna opções de lado de 1 até pelo menos 8 (ou mais, se a base/atual exigir)."""
+    atual_num = _extrair_numero_lado(lado_atual)
+    max_lado = max(LADOS_MIN_CHIPS, int(total_ruas_base or 0), atual_num)
+    return [f"Lado {i}" for i in range(1, max_lado + 1)]
+
+
+def _proximo_lado_sugerido(lado_atual: str, total_lados: int = 4) -> str:
+    limite = max(4, int(total_lados or 0))
+    atual = _extrair_numero_lado(lado_atual)
+    proximo = (atual % limite) + 1
+    return f"Lado {proximo}"
 
 
 class CadastroRecuperacaoSequencial:
@@ -611,7 +626,7 @@ class CadastroRecuperacaoSequencial:
             self._renderizar()
 
         chips_q: list[ft.Control] = []
-        for q_val in opcoes_q[:24]:
+        for q_val in opcoes_q:
             ativo = str(q_val) == str(self.quarteirao)
             chips_q.append(
                 ft.Container(
@@ -641,19 +656,30 @@ class CadastroRecuperacaoSequencial:
             if self.bairro_id is not None and self.quarteirao
             else {"ruas": [], "percurso_fixo": False}
         )
+        ruas_base_q = info_q["ruas"]
+        qtd_ruas_q = len(ruas_base_q)
         self.percurso_fixo_atual = bool(info_q["percurso_fixo"])
 
+        opcoes_l = _opcoes_lados(qtd_ruas_q, self.lado)
         chips_lado: list[ft.Control] = []
-        for ld in LADOS_RAPIDOS:
+        for idx_l, ld in enumerate(opcoes_l, start=1):
             ativo = ld == self.lado
+            sugerido = qtd_ruas_q > 0 and idx_l <= qtd_ruas_q
             chips_lado.append(
                 ft.Container(
                     height=48,
                     padding=ft.Padding.symmetric(horizontal=SP_MD),
                     alignment=ft.Alignment.CENTER,
                     border_radius=RAIO_BOTAO,
-                    bgcolor=t.primary if ativo else t.surface,
-                    border=ft.Border.all(1, t.primary if ativo else t.border),
+                    bgcolor=(
+                        t.primary
+                        if ativo
+                        else (t.primary_soft if sugerido else t.surface)
+                    ),
+                    border=ft.Border.all(
+                        1,
+                        t.primary if (ativo or sugerido) else t.border,
+                    ),
                     on_click=lambda e, l=ld: self.escolher_quarteirao_lado(
                         self.quarteirao, lado=l, avancar=True
                     ),
@@ -661,7 +687,11 @@ class CadastroRecuperacaoSequencial:
                         ld,
                         size=FONT_CORPO,
                         weight=ft.FontWeight.W_600,
-                        color=t.on_primary if ativo else t.text,
+                        color=(
+                            t.on_primary
+                            if ativo
+                            else (t.primary_on_soft if sugerido else t.text)
+                        ),
                     ),
                 )
             )
@@ -674,6 +704,15 @@ class CadastroRecuperacaoSequencial:
                 color=t.text,
             ),
         ]
+        if qtd_ruas_q > 0 and not self.percurso_fixo_atual:
+            controles_lado.append(
+                ft.Text(
+                    f"Quarteirão {self.quarteirao}: {qtd_ruas_q} ruas na base "
+                    f"(Lado 1 a {qtd_ruas_q} sugeridos; você pode escolher até {len(opcoes_l)}).",
+                    size=FONT_LEGENDA,
+                    color=t.text_muted,
+                )
+            )
         if self.percurso_fixo_atual:
             controles_lado.append(
                 chip_status(
