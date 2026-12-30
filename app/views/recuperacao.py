@@ -1,19 +1,17 @@
 from datetime import date
 import flet as ft
 
-from app.components.cadastro_recuperacao import (
-    LADOS,
-    QUARTEIROES,
-    capitalizar_rua,
-)
+from app.components.cadastro_recuperacao import abrir_cadastro_recuperacao
 from app.components.tema import (
     ALTURA_TOQUE_MIN,
     FONT_CORPO,
     FONT_LEGENDA,
     FONT_SECAO,
     RAIO_BOTAO,
+    SP_LG,
     SP_MD,
     SP_SM,
+    SP_XS,
     plural,
     tokens,
 )
@@ -25,6 +23,7 @@ from app.components.ui import (
     chip_status,
     confirmar_exclusao,
     container_tela,
+    item_lista,
     par_suave_do_tom,
     snack,
     subtitulo_tela,
@@ -34,10 +33,12 @@ from app.components.ui import (
 from app.services import (
     bairro_service,
     pdf_service,
+    quarteirao_service,
     recuperacao_service,
     tr_service,
 )
 from app.utils.datas import para_br
+from app.utils.files import obter_file_picker
 from app.utils.share import compartilhar_ou_salvar_pdf, salvar_pdf_com_picker
 
 TOM_STATUS: dict[str, str] = {
@@ -71,12 +72,18 @@ def build(page: ft.Page) -> ft.Control:
             ],
         )
 
+    picker = obter_file_picker(page)
+    aba_ativa = {"valor": "enderecos"}
     filtro_atual: dict[str, str | int | None] = {
         "status": None,
         "quarteirao": None,
         "bairro_id": None,
     }
 
+    botoes_aba = ft.Row(spacing=SP_SM)
+    corpo_dinamico = ft.Column(spacing=SP_MD)
+
+    # --- Estado da aba Endereços ---
     filtros_btns = ft.Row(spacing=SP_SM, wrap=True)
     lista = ft.Column(spacing=SP_SM, controls=[])
     resumo = texto_legenda(page, "")
@@ -163,7 +170,6 @@ def build(page: ft.Page) -> ft.Control:
                 )
             )
 
-        # Opções de bairro presentes na lista
         bairros_presentes: dict[int, str] = {}
         for it in todos:
             if it.get("bairro_id") is not None:
@@ -271,7 +277,104 @@ def build(page: ft.Page) -> ft.Control:
         except Exception as ex:
             snack(page, f"Erro ao compartilhar: {ex}", tom="danger")
 
-    def recarregar() -> None:
+    def abrir_novo_endereco(e) -> None:
+        abrir_cadastro_recuperacao(
+            page=page,
+            tr_id=tr.id,
+            on_finish=lambda _: recarregar(),
+        )
+
+    # --- Estado da aba Quarteirões (croqui digital) ---
+    estado_q: dict = {"bairro_id": None, "busca_rua": ""}
+
+    async def importar_planilha_ruas(e) -> None:
+        pal = tokens(page)
+        try:
+            arquivos = await picker.pick_files(
+                dialog_title="Escolher planilha de ruas (.xlsx)",
+                allow_multiple=False,
+                allowed_extensions=["xlsx"],
+            )
+            if not arquivos:
+                return
+            preview = quarteirao_service.ler_planilha_quarteiroes(
+                arquivos[0].path
+            )
+        except quarteirao_service.QuarteiraoImportErro as ex:
+            snack(page, str(ex), tom="danger")
+            return
+        except Exception as ex:
+            snack(page, f"Erro ao ler planilha: {ex}", tom="danger")
+            return
+
+        bairros_novos = preview["bairros_novos"]
+        problemas = preview["linhas_problema"]
+        chk_criar = ft.Checkbox(
+            label=f"Criar bairros novos: {', '.join(bairros_novos)}",
+            value=False,
+            visible=len(bairros_novos) > 0,
+        )
+
+        linhas_prev: list[ft.Control] = [
+            ft.Text(
+                f"• {plural(preview['quarteiroes_novos'], 'quarteirão novo', 'quarteirões novos')}\n"
+                f"• {plural(preview['quarteiroes_atualizados'], 'quarteirão atualizado', 'quarteirões atualizados')}\n"
+                f"• {plural(len(problemas), 'linha com problema', 'linhas com problema')}",
+                size=FONT_CORPO,
+                color=pal.text,
+            )
+        ]
+        if problemas:
+            txt_prob = "\n".join(
+                f"Linha {ln}: {mot}" for ln, mot in problemas[:6]
+            )
+            if len(problemas) > 6:
+                txt_prob += f"\n... e mais {len(problemas) - 6}."
+            linhas_prev.append(
+                ft.Text(txt_prob, size=FONT_LEGENDA, color=pal.warning)
+            )
+        if bairros_novos:
+            linhas_prev.append(chk_criar)
+
+        def confirmar_imp(ev) -> None:
+            page.pop_dialog()
+            res = quarteirao_service.importar_quarteiroes(
+                preview, criar_bairros_novos=bool(chk_criar.value)
+            )
+            snack(
+                page,
+                f"Importados {plural(res['quarteiroes_salvos'], 'quarteirão', 'quarteirões')} "
+                f"({plural(res['ruas_salvas'], 'rua', 'ruas')}).",
+            )
+            recarregar()
+
+        dialog = ft.AlertDialog(
+            title=ft.Text(
+                "Prévia da importação de ruas",
+                size=FONT_SECAO,
+                weight=ft.FontWeight.W_600,
+            ),
+            content=ft.Column(
+                linhas_prev,
+                tight=True,
+                spacing=SP_SM,
+                width=380,
+                scroll=ft.ScrollMode.AUTO,
+            ),
+            actions=[
+                ft.TextButton(
+                    "Cancelar",
+                    height=ALTURA_TOQUE_MIN,
+                    on_click=lambda ev: page.pop_dialog(),
+                ),
+                botao_primario(page, "Importar", on_click=confirmar_imp),
+            ],
+        )
+        page.show_dialog(dialog)
+        page.update()
+
+    def _montar_aba_enderecos() -> list[ft.Control]:
+        pal = tokens(page)
         todos = recuperacao_service.listar_por_tr(tr.id, None)
         contagem: dict[str, int] = {}
         for it in todos:
@@ -281,98 +384,27 @@ def build(page: ft.Page) -> ft.Control:
         montar_resumo(contagem)
         montar_filtros(todos, contagem)
         montar_lista(_filtrar_itens(todos))
-        page.update()
 
-    bairros_ativos = bairro_service.listar_ativos()
-    form_bairro_dd = ft.Dropdown(
-        label="Bairro (opcional)",
-        options=[
-            ft.dropdown.Option(key="", text="Sem bairro"),
-            *[
-                ft.dropdown.Option(key=str(b["id"]), text=b["nome"])
-                for b in bairros_ativos
-            ],
-        ],
-        value=str(bairros_ativos[0]["id"]) if bairros_ativos else "",
-    )
-    form_quarteirao_dd = ft.Dropdown(
-        label="Quarteirão",
-        options=[ft.dropdown.Option(key=q, text=q) for q in QUARTEIROES],
-        value="1",
-        expand=True,
-    )
-    form_lado_dd = ft.Dropdown(
-        label="Lado",
-        options=[ft.dropdown.Option(key=l, text=l) for l in LADOS],
-        value="Lado 1",
-        expand=True,
-    )
-    campo_rua = ft.TextField(label="Rua (ex.: Guanabara)")
-    campo_numero = ft.TextField(label="Número (ex.: 130A, 130/1)")
-    campo_obs = ft.TextField(label="Observação (opcional)")
-
-    def salvar(e) -> None:
-        rua = (campo_rua.value or "").strip()
-        numero = (campo_numero.value or "").strip()
-        if not rua or not numero:
-            snack(page, "Rua e número são obrigatórios.", tom="danger")
-            return
-        rua = capitalizar_rua(rua)
-        val_b = (form_bairro_dd.value or "").strip()
-        b_id = int(val_b) if val_b.isdigit() else None
-
-        recuperacao_service.adicionar(
-            tr.id,
-            form_quarteirao_dd.value or "",
-            form_lado_dd.value or "",
-            rua,
-            numero,
-            (campo_obs.value or "").strip() or None,
-            bairro_id=b_id,
-            data_origem=date.today(),
-        )
-        campo_rua.value = ""
-        campo_numero.value = ""
-        campo_obs.value = ""
-        snack(page, "Endereço adicionado à lista de recuperação.")
-        recarregar()
-
-    form = card(
-        page,
-        ft.Column(
-            [
-                titulo_secao(page, "Adicionar endereço"),
-                form_bairro_dd,
-                ft.Row([form_quarteirao_dd, form_lado_dd], spacing=SP_SM),
-                campo_rua,
-                campo_numero,
-                campo_obs,
-                ft.Row(
-                    [
-                        botao_primario(
-                            page,
-                            "Adicionar à lista",
-                            on_click=salvar,
-                            icone=ft.Icons.ADD_LOCATION_ALT_OUTLINED,
-                            expand=True,
-                        ),
-                    ]
+        btn_adicionar = ft.Button(
+            "Adicionar endereço",
+            icon=ft.Icons.ADD_LOCATION_ALT_OUTLINED,
+            height=56,
+            expand=True,
+            on_click=abrir_novo_endereco,
+            style=ft.ButtonStyle(
+                bgcolor=pal.primary,
+                color=pal.on_primary,
+                shape=ft.RoundedRectangleBorder(radius=RAIO_BOTAO),
+                padding=ft.Padding.symmetric(horizontal=SP_LG, vertical=SP_MD),
+                text_style=ft.TextStyle(
+                    size=FONT_SECAO, weight=ft.FontWeight.W_600
                 ),
-            ],
-            spacing=SP_MD,
-        ),
-    )
-
-    recarregar()
-
-    return container_tela(
-        page,
-        [
-            subtitulo_tela(
-                page,
-                f"TR {tr.numero} · {para_br(tr.data_inicio)} a {para_br(tr.data_fim)}",
             ),
+        )
+
+        return [
             resumo,
+            ft.Row([btn_adicionar]),
             ft.Row(
                 [
                     botao_secundario(
@@ -392,7 +424,6 @@ def build(page: ft.Page) -> ft.Control:
                 ],
                 spacing=SP_SM,
             ),
-            form,
             card(
                 page,
                 ft.Column(
@@ -408,6 +439,306 @@ def build(page: ft.Page) -> ft.Control:
                 ),
             ),
             lista,
+        ]
+
+    def _montar_aba_quarteiroes() -> list[ft.Control]:
+        pal = tokens(page)
+        bairros = bairro_service.listar_todos()
+        if estado_q["bairro_id"] is None and bairros:
+            estado_q["bairro_id"] = bairros[0]["id"]
+
+        dd_bairro_q = ft.Dropdown(
+            label="Bairro",
+            options=[
+                ft.dropdown.Option(key=str(b["id"]), text=b["nome"])
+                for b in bairros
+            ],
+            value=str(estado_q["bairro_id"]) if estado_q["bairro_id"] else None,
+        )
+
+        def ao_mudar_bairro_q(e) -> None:
+            if dd_bairro_q.value and dd_bairro_q.value.isdigit():
+                estado_q["bairro_id"] = int(dd_bairro_q.value)
+                recarregar()
+
+        dd_bairro_q.on_select = ao_mudar_bairro_q
+
+        lista_busca_col = ft.Column(spacing=SP_XS)
+
+        def atualizar_busca_rua(termo: str) -> None:
+            estado_q["busca_rua"] = termo
+            lista_busca_col.controls.clear()
+            if not termo.strip():
+                return
+            achados = quarteirao_service.buscar_por_rua(termo)
+            if not achados:
+                lista_busca_col.controls.append(
+                    texto_legenda(page, "Nenhum quarteirão encontrado para essa rua.")
+                )
+                return
+            for a in achados[:12]:
+                lista_busca_col.controls.append(
+                    item_lista(
+                        page,
+                        conteudo=ft.Text(
+                            f"{a['bairro_nome']} · Quarteirão {a['quarteirao']} — {a['rua']}",
+                            size=FONT_LEGENDA,
+                            color=pal.text,
+                        ),
+                    )
+                )
+
+        campo_busca_rua = ft.TextField(
+            label="Buscar rua (ex.: Guanabara)",
+            value=estado_q["busca_rua"],
+            prefix_icon=ft.Icons.SEARCH,
+            on_change=lambda e: (
+                atualizar_busca_rua(e.control.value or ""),
+                page.update(),
+            ),
+        )
+        atualizar_busca_rua(estado_q["busca_rua"])
+
+        lista_qs = ft.Column(spacing=SP_SM)
+        b_id_sel = estado_q["bairro_id"]
+        if b_id_sel is not None:
+            quarteiroes = quarteirao_service.listar_quarteiroes_do_bairro(b_id_sel)
+            if not quarteiroes:
+                lista_qs.controls.append(
+                    texto_legenda(
+                        page,
+                        "Nenhum quarteirão cadastrado neste bairro. Importe uma planilha .xlsx acima.",
+                    )
+                )
+            for q_info in quarteiroes:
+                q_num = q_info["quarteirao"]
+
+                def abrir_add_rua(ev, qn=q_num, bid=b_id_sel) -> None:
+                    c_nova = ft.TextField(label="Nova rua")
+
+                    def _salvar(ev2) -> None:
+                        if not (c_nova.value or "").strip():
+                            return
+                        quarteirao_service.adicionar_rua(
+                            bid, qn, c_nova.value.strip()
+                        )
+                        page.pop_dialog()
+                        snack(page, "Rua adicionada ao quarteirão.")
+                        recarregar()
+
+                    page.show_dialog(
+                        ft.AlertDialog(
+                            title=ft.Text(f"Adicionar rua — Quarteirão {qn}"),
+                            content=c_nova,
+                            actions=[
+                                ft.TextButton(
+                                    "Cancelar",
+                                    height=ALTURA_TOQUE_MIN,
+                                    on_click=lambda _: page.pop_dialog(),
+                                ),
+                                botao_primario(page, "Salvar", on_click=_salvar),
+                            ],
+                        )
+                    )
+
+                linhas_ruas: list[ft.Control] = []
+                for r_item in q_info["ruas"]:
+                    def abrir_editar_rua(
+                        ev, rid=r_item["id"], atual=r_item["rua"]
+                    ) -> None:
+                        c_edit = ft.TextField(label="Nome da rua", value=atual)
+
+                        def _salvar(ev2) -> None:
+                            if not (c_edit.value or "").strip():
+                                return
+                            quarteirao_service.atualizar_rua(
+                                rid, c_edit.value.strip()
+                            )
+                            page.pop_dialog()
+                            snack(page, "Rua atualizada.")
+                            recarregar()
+
+                        page.show_dialog(
+                            ft.AlertDialog(
+                                title=ft.Text("Editar rua"),
+                                content=c_edit,
+                                actions=[
+                                    ft.TextButton(
+                                        "Cancelar",
+                                        height=ALTURA_TOQUE_MIN,
+                                        on_click=lambda _: page.pop_dialog(),
+                                    ),
+                                    botao_primario(
+                                        page, "Salvar", on_click=_salvar
+                                    ),
+                                ],
+                            )
+                        )
+
+                    def pedir_remover_rua(
+                        ev, rid=r_item["id"], nome=r_item["rua"]
+                    ) -> None:
+                        confirmar_exclusao(
+                            page,
+                            "Remover rua?",
+                            f"Remover '{nome}' do quarteirão {q_num}?",
+                            lambda: (
+                                quarteirao_service.remover_rua(rid),
+                                snack(page, "Rua removida.", tom="warning"),
+                                recarregar(),
+                            ),
+                            label_confirmar="Remover",
+                        )
+
+                    linhas_ruas.append(
+                        item_lista(
+                            page,
+                            conteudo=ft.Text(
+                                r_item["rua"], size=FONT_CORPO, color=pal.text
+                            ),
+                            acoes=[
+                                botao_icone(
+                                    page,
+                                    ft.Icons.EDIT_OUTLINED,
+                                    abrir_editar_rua,
+                                    tooltip="Editar rua",
+                                ),
+                                botao_icone(
+                                    page,
+                                    ft.Icons.DELETE_OUTLINE,
+                                    pedir_remover_rua,
+                                    tooltip="Remover rua",
+                                    tom="danger",
+                                ),
+                            ],
+                        )
+                    )
+
+                cab_q: list[ft.Control] = [
+                    ft.Text(
+                        f"Quarteirão {q_num}",
+                        size=FONT_SECAO,
+                        weight=ft.FontWeight.W_600,
+                        color=pal.text,
+                        expand=True,
+                    )
+                ]
+                if q_info["percurso_fixo"]:
+                    cab_q.append(
+                        chip_status(page, "Percurso fixo", tom="warning")
+                    )
+                cab_q.append(
+                    botao_icone(
+                        page,
+                        ft.Icons.ADD,
+                        abrir_add_rua,
+                        tooltip="Adicionar rua",
+                        tom="primary",
+                    )
+                )
+
+                lista_qs.controls.append(
+                    card(
+                        page,
+                        ft.Column(
+                            [
+                                ft.Row(
+                                    cab_q,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                ),
+                                *linhas_ruas,
+                            ],
+                            spacing=SP_XS,
+                        ),
+                        padding=SP_MD,
+                    )
+                )
+
+        return [
+            ft.Row(
+                [
+                    botao_primario(
+                        page,
+                        "Importar ruas (.xlsx)",
+                        icone=ft.Icons.UPLOAD_FILE_OUTLINED,
+                        on_click=importar_planilha_ruas,
+                        expand=True,
+                    )
+                ]
+            ),
+            card(
+                page,
+                ft.Column(
+                    [
+                        titulo_secao(page, "Consultar por rua"),
+                        campo_busca_rua,
+                        lista_busca_col,
+                    ],
+                    spacing=SP_SM,
+                ),
+            ),
+            card(
+                page,
+                ft.Column(
+                    [
+                        titulo_secao(page, "Quarteirões por bairro"),
+                        dd_bairro_q,
+                    ],
+                    spacing=SP_SM,
+                ),
+            ),
+            lista_qs,
+        ]
+
+    def montar_botoes_aba() -> None:
+        pal = tokens(page)
+        botoes_aba.controls.clear()
+        for val, lbl in [
+            ("enderecos", "Endereços"),
+            ("quarteiroes", "Quarteirões"),
+        ]:
+            ativo = aba_ativa["valor"] == val
+            botoes_aba.controls.append(
+                ft.TextButton(
+                    lbl,
+                    height=ALTURA_TOQUE_MIN,
+                    expand=True,
+                    on_click=lambda e, v=val: (
+                        aba_ativa.__setitem__("valor", v),
+                        recarregar(),
+                    ),
+                    style=ft.ButtonStyle(
+                        bgcolor=pal.primary if ativo else pal.surface_alt,
+                        color=pal.on_primary if ativo else pal.text,
+                        side=None if ativo else ft.BorderSide(1, pal.border),
+                        shape=ft.RoundedRectangleBorder(radius=RAIO_BOTAO),
+                        text_style=ft.TextStyle(
+                            size=FONT_CORPO,
+                            weight=ft.FontWeight.W_600 if ativo else ft.FontWeight.W_500,
+                        ),
+                    ),
+                )
+            )
+
+    def recarregar() -> None:
+        montar_botoes_aba()
+        if aba_ativa["valor"] == "quarteiroes":
+            corpo_dinamico.controls = _montar_aba_quarteiroes()
+        else:
+            corpo_dinamico.controls = _montar_aba_enderecos()
+        page.update()
+
+    recarregar()
+
+    return container_tela(
+        page,
+        [
+            subtitulo_tela(
+                page,
+                f"TR {tr.numero} · {para_br(tr.data_inicio)} a {para_br(tr.data_fim)}",
+            ),
+            botoes_aba,
+            corpo_dinamico,
         ],
     )
 

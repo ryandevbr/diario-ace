@@ -98,6 +98,24 @@ CREATE TABLE IF NOT EXISTS config (
     valor TEXT
 );
 
+CREATE TABLE IF NOT EXISTS quarteirao_rua (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bairro_id INTEGER NOT NULL,
+    quarteirao TEXT NOT NULL,
+    rua TEXT NOT NULL,
+    rua_norm TEXT NOT NULL,
+    ordem INTEGER NOT NULL DEFAULT 0,
+    percurso_fixo INTEGER NOT NULL DEFAULT 0,
+    criado_em TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL,
+    FOREIGN KEY (bairro_id) REFERENCES bairro(id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_quarteirao_rua
+    ON quarteirao_rua(bairro_id, quarteirao, rua_norm);
+CREATE INDEX IF NOT EXISTS idx_quarteirao_rua_bairro
+    ON quarteirao_rua(bairro_id, quarteirao);
+
 -- NOVAS TABELAS DO BOLETIM
 CREATE TABLE IF NOT EXISTS boletim (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

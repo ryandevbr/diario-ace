@@ -1,0 +1,213 @@
+from datetime import date
+from pathlib import Path
+from unittest.mock import MagicMock
+import flet as ft
+import openpyxl
+import pytest
+
+import app.database as database
+from app.components.cadastro_recuperacao import (
+    CadastroRecuperacaoGuiado,
+    abrir_cadastro_recuperacao,
+)
+from app.services import (
+    backup_service,
+    bairro_service,
+    quarteirao_service,
+    recuperacao_service,
+    tr_service,
+)
+
+
+@pytest.fixture()
+def temp_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    db_file = tmp_path / "test_quarteiroes.db"
+    monkeypatch.setattr(database, "DB_PATH", db_file)
+    monkeypatch.setattr(database, "default_db_dir", lambda: tmp_path)
+    monkeypatch.setattr(bairro_service, "default_db_dir", lambda: tmp_path)
+    monkeypatch.setattr(backup_service, "default_db_dir", lambda: tmp_path)
+    database.init_db()
+    tr_service.seed_trs_do_ano(2026)
+    return db_file
+
+
+def _mock_page() -> tuple[MagicMock, list]:
+    dialogos: list = []
+    page = MagicMock()
+    page.services = []
+    page.width = 420
+    page.height = 760
+    page.theme_mode = ft.ThemeMode.LIGHT
+    page.platform_brightness = ft.Brightness.LIGHT
+    page.show_dialog = lambda d: dialogos.append(d)
+    page.pop_dialog = lambda: dialogos.pop() if dialogos else None
+    return page, dialogos
+
+
+def _criar_xlsx_teste(caminho: Path, linhas: list[list]) -> Path:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for row in linhas:
+        ws.append(row)
+    wb.save(caminho)
+    wb.close()
+    return caminho
+
+
+def test_importacao_xlsx_ruas_variaveis_bairro_novo_existente_e_linhas_invalidas(
+    temp_db: Path, tmp_path: Path
+) -> None:
+    # Bairro já existente com acento/caixa diferente do Excel
+    b_cdv = bairro_service.criar("Cachoeira do Vale")
+
+    xlsx = _criar_xlsx_teste(
+        tmp_path / "diario-ace-ruas-cdv-teste-q1-q15.xlsx",
+        [
+            [
+                "Bairro",
+                "Quarteirão",
+                "Rua 1",
+                "Rua 2",
+                "Rua 3",
+                "Rua 4",
+                "Rua 5",
+                "Percurso fixo",
+            ],
+            # 5 ruas em um único quarteirão
+            [
+                "cachoeira do vale",
+                1,
+                "Rua Guanabara",
+                "Rua Paraná",
+                "Rua Bahia",
+                "Rua Goiás",
+                "Rua Ceará",
+                "não",
+            ],
+            # Quarteirão com rua sem saída (percurso fixo) e "—" nos vazios
+            [
+                "Cachoeira do Vale",
+                2,
+                "Rua Beco A",
+                "Rua Guanabara",
+                "—",
+                "",
+                None,
+                "sim",
+            ],
+            # Bairro novo (não existe ainda no banco)
+            ["Bairro Novo Teste", 1, "Av. Brasil", "Rua Sul", "—", "—", "—", ""],
+            # Linha inválida: sem ruas válidas (só travessão)
+            ["Cachoeira do Vale", 3, "—", "", None, "—", "", ""],
+            # Linha inválida: quarteirão vazio
+            ["Cachoeira do Vale", "", "Rua X", "", "", "", "", ""],
+        ],
+    )
+
+    prev = quarteirao_service.ler_planilha_quarteiroes(xlsx)
+    assert prev["quarteiroes_novos"] == 3
+    assert prev["quarteiroes_atualizados"] == 0
+    assert prev["bairros_novos"] == ["Bairro Novo Teste"]
+    assert len(prev["linhas_problema"]) == 2
+
+    # Sem confirmar criação de bairro novo: importa só os 2 quarteirões do bairro existente
+    res1 = quarteirao_service.importar_quarteiroes(prev, criar_bairros_novos=False)
+    assert res1["quarteiroes_salvos"] == 2
+    assert res1["ignorados_sem_bairro"] == 1
+    assert bairro_service.buscar_por_nome("Bairro Novo Teste") is None
+
+    q1 = quarteirao_service.listar_ruas_do_quarteirao(b_cdv, "1")
+    assert len(q1["ruas"]) == 5
+    assert q1["percurso_fixo"] is False
+
+    q2 = quarteirao_service.listar_ruas_do_quarteirao(b_cdv, "2")
+    assert [r["rua"] for r in q2["ruas"]] == ["Rua Beco A", "Rua Guanabara"]
+    assert q2["percurso_fixo"] is True
+
+    # Reimportando com criar_bairros_novos=True: atualiza Q1/Q2 sem duplicar e cria bairro novo
+    prev2 = quarteirao_service.ler_planilha_quarteiroes(xlsx)
+    assert prev2["quarteiroes_atualizados"] == 2
+    assert prev2["quarteiroes_novos"] == 1
+    res2 = quarteirao_service.importar_quarteiroes(prev2, criar_bairros_novos=True)
+    assert res2["quarteiroes_salvos"] == 3
+    assert res2["bairros_criados"] == ["Bairro Novo Teste"]
+    assert len(quarteirao_service.listar_ruas_do_quarteirao(b_cdv, "1")["ruas"]) == 5
+
+    # Busca por rua (sem acento/caixa)
+    achados = quarteirao_service.buscar_por_rua("guanabara")
+    assert [(a["bairro_nome"], a["quarteirao"]) for a in achados] == [
+        ("Cachoeira do Vale", "1"),
+        ("Cachoeira do Vale", "2"),
+    ]
+
+    # Edição manual de uma rua sem reimportar planilha
+    q1_atual = quarteirao_service.listar_ruas_do_quarteirao(b_cdv, "1")
+    id_rua = q1_atual["ruas"][0]["id"]
+    quarteirao_service.atualizar_rua(id_rua, "Av. Guanabara")
+    assert any(
+        r["rua"] == "Av. Guanabara"
+        for r in quarteirao_service.listar_ruas_do_quarteirao(b_cdv, "1")["ruas"]
+    )
+
+
+def test_cadastro_guiado_com_base_de_ruas_percurso_fixo_correcao_manual_e_backup(
+    temp_db: Path, tmp_path: Path
+) -> None:
+    page, _ = _mock_page()
+    tr1 = tr_service.listar_trs(2026)[0]
+    b_id = bairro_service.criar("Cachoeira do Vale")
+    bairro = bairro_service.buscar_por_id(b_id)
+    assert bairro is not None
+
+    # Quarteirão 4 com percurso fixo
+    quarteirao_service.adicionar_rua(
+        b_id, "4", "Rua Início", percurso_fixo=True, ordem=1
+    )
+    quarteirao_service.adicionar_rua(
+        b_id, "4", "Rua Fim", percurso_fixo=True, ordem=2
+    )
+
+    # Fluxo manual começa na etapa 1 (bairro)
+    ctrl = abrir_cadastro_recuperacao(page, tr_id=tr1.id)
+    assert ctrl.etapa == 1
+
+    # Etapa 1 -> 2 (bairro)
+    ctrl.escolher_bairro(bairro)
+    assert ctrl.etapa == 2
+
+    # Etapa 2 -> 3 (quarteirão 4)
+    ctrl.escolher_quarteirao_lado("4", "Lado 1", avancar=True)
+    assert ctrl.etapa == 3
+
+    # Etapa 3 -> 4 (escolhe 2ª rua do percurso fixo -> lado vira Lado 2)
+    assert ctrl.escolher_rua("Rua Fim", lado_override="Lado 2") is True
+    assert ctrl.etapa == 4
+    assert ctrl.lado == "Lado 2"
+
+    # Salvar e adicionar outro: mantém bairro/quarteirão/lado/rua e limpa número/obs
+    ctrl.campo_numero.value = "130A"
+    ctrl.campo_obs.value = "Portão azul"
+    assert ctrl.salvar_atual() is True
+    assert ctrl.campo_numero.value == ""
+    assert ctrl.campo_obs.value == ""
+    assert ctrl.rua == "Rua Fim"
+    assert ctrl.quarteirao == "4"
+
+    # Correção manual: rua fora da base + salvar_na_base=True grava em quarteirao_rua
+    assert ctrl.escolher_rua("rua nova manual", salvar_na_base=True) is True
+    ctrl.campo_numero.value = "22/1"
+    ctrl.concluir(salvar_se_preenchido=True)
+
+    recs = recuperacao_service.listar_por_tr(tr1.id, bairro_id=b_id)
+    assert len(recs) == 2
+    assert {r["rua"] for r in recs} == {"Rua Fim", "Rua Nova Manual"}
+    assert any(
+        r["rua"] == "Rua Nova Manual"
+        for r in quarteirao_service.listar_ruas_do_quarteirao(b_id, "4")["ruas"]
+    )
+
+    # Backup ZIP inclui e restaura quarteirao_rua
+    arq_zip = tmp_path / "backup_quarteiroes.zip"
+    backup_service.exportar_para_arquivo(arq_zip)
+    backup_service.importar_de_arquivo(arq_zip, substituir=True)
+    assert len(quarteirao_service.listar_ruas_do_quarteirao(b_id, "4")["ruas"]) == 3

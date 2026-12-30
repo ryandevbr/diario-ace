@@ -42,6 +42,10 @@ def exportar_para_dict() -> dict:
         recuperacoes = [
             dict(r) for r in conn.execute("SELECT * FROM recuperacao").fetchall()
         ]
+        quarteirao_ruas = [
+            dict(r)
+            for r in conn.execute("SELECT * FROM quarteirao_rua").fetchall()
+        ]
         configs = [dict(r) for r in conn.execute("SELECT * FROM config").fetchall()]
 
     return {
@@ -54,6 +58,7 @@ def exportar_para_dict() -> dict:
         "motivo": motivos,
         "banco_horas": banco_horas,
         "recuperacao": recuperacoes,
+        "quarteirao_rua": quarteirao_ruas,
         "config": configs,
     }
 
@@ -84,6 +89,7 @@ CAMPOS_OBRIGATORIOS_TABELA: dict[str, tuple[str, ...]] = {
     "bairro": ("id", "nome"),
     "banco_horas": ("id", "data", "horas", "tipo", "criado_em"),
     "recuperacao": ("id", "tr_id", "rua", "numero", "criado_em", "atualizado_em"),
+    "quarteirao_rua": ("id", "bairro_id", "quarteirao", "rua", "rua_norm"),
     "config": ("chave",),
 }
 
@@ -190,6 +196,7 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
     bairros = dados.get("bairro")
     banco_horas = dados.get("banco_horas")
     recuperacoes = dados.get("recuperacao")
+    quarteirao_ruas = dados.get("quarteirao_rua")
     configs = dados.get("config")
     croquis_dir = bairro_service.obter_diretorio_croquis()
     croquis_extraidos: set[str] = set()
@@ -200,10 +207,13 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
             # Ordem respeitando integridade referencial (FKs)
             cur.execute("DELETE FROM producao")
             cur.execute("DELETE FROM recuperacao")
+            if isinstance(quarteirao_ruas, list):
+                cur.execute("DELETE FROM quarteirao_rua")
             cur.execute("DELETE FROM evento")
             cur.execute("DELETE FROM tr")
             cur.execute("DELETE FROM motivo")
             if isinstance(bairros, list):
+                cur.execute("DELETE FROM quarteirao_rua")
                 cur.execute("DELETE FROM bairro")
             if isinstance(banco_horas, list):
                 cur.execute("DELETE FROM banco_horas")
@@ -331,6 +341,27 @@ def importar_de_arquivo(caminho: str | Path, substituir: bool = True) -> dict:
                         rec.get("data_resgate"),
                         rec["criado_em"],
                         rec["atualizado_em"],
+                    ),
+                )
+
+        if isinstance(quarteirao_ruas, list):
+            agora_iso = datetime.now().isoformat()
+            for qr in quarteirao_ruas:
+                cur.execute(
+                    "INSERT OR REPLACE INTO quarteirao_rua "
+                    "(id, bairro_id, quarteirao, rua, rua_norm, ordem, "
+                    "percurso_fixo, criado_em, atualizado_em) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        qr["id"],
+                        qr["bairro_id"],
+                        str(qr["quarteirao"]),
+                        qr["rua"],
+                        qr["rua_norm"],
+                        int(qr.get("ordem", 0) or 0),
+                        int(qr.get("percurso_fixo", 0) or 0),
+                        qr.get("criado_em") or agora_iso,
+                        qr.get("atualizado_em") or agora_iso,
                     ),
                 )
 
