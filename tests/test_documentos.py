@@ -362,25 +362,25 @@ def test_picker_normaliza_caminho_android_e_copia_imediata_evita_perda_do_cache(
 def test_altura_preview_documento_acompanha_proporcao_paisagem_e_retrato(
     tmp_path: Path,
 ):
-    from app.views.documentos import _calcular_altura_imagem
+    from app.views.documentos import _calcular_dimensoes_imagem
 
-    # Foto paisagem 16:9 -> altura proporcional bem menor que a largura (sem barra cinza)
+    # Foto paisagem 16:9 -> ocupa largura total e altura proporcional (sem espaço vazio)
     paisagem = _criar_foto_teste(tmp_path / "paisagem.png", 1600, 900)
-    alt_paisagem = _calcular_altura_imagem(
-        paisagem.read_bytes(), largura_disponivel=320, altura_maxima=440
+    larg_p, alt_p = _calcular_dimensoes_imagem(
+        paisagem.read_bytes(), largura_maxima=320, altura_maxima=380
     )
-    assert alt_paisagem == 180
+    assert (larg_p, alt_p) == (320, 180)
 
-    # Foto retrato 3:4 -> altura proporcional maior que a largura
+    # Foto retrato 3:4 -> ajusta à altura máxima preservando proporção (sem cortar nem barra cinza)
     retrato = _criar_foto_teste(tmp_path / "retrato.png", 1200, 1600)
-    alt_retrato = _calcular_altura_imagem(
-        retrato.read_bytes(), largura_disponivel=320, altura_maxima=440
+    larg_r, alt_r = _calcular_dimensoes_imagem(
+        retrato.read_bytes(), largura_maxima=320, altura_maxima=380
     )
-    assert alt_retrato == 427
+    assert (larg_r, alt_r) == (285, 380)
 
-    # Foto retrato muito longa -> limitada à altura máxima para não esconder ações
+    # Foto retrato muito longa -> limitada à altura máxima preservando proporção
     longa = _criar_foto_teste(tmp_path / "longa.png", 800, 2400)
-    alt_longa = _calcular_altura_imagem(
-        longa.read_bytes(), largura_disponivel=320, altura_maxima=440
+    larg_l, alt_l = _calcular_dimensoes_imagem(
+        longa.read_bytes(), largura_maxima=320, altura_maxima=380
     )
-    assert alt_longa == 440
+    assert (larg_l, alt_l) == (127, 380)

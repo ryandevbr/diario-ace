@@ -69,21 +69,26 @@ def _ler_bytes_imagem(caminho: str | Path | None) -> bytes | None:
     return None
 
 
-def _calcular_altura_imagem(
+def _calcular_dimensoes_imagem(
     dados_foto: bytes,
-    largura_disponivel: int,
-    altura_maxima: int = 440,
-) -> int | None:
-    """Calcula a altura proporcional a partir do aspect ratio real da imagem."""
+    largura_maxima: int,
+    altura_maxima: int = 380,
+) -> tuple[int, int]:
+    """Calcula (largura, altura) preservando a proporção real dentro dos limites."""
     try:
         with Image.open(io.BytesIO(dados_foto)) as img:
             largura, altura = img.size
         if largura > 0 and altura > 0:
-            proporcional = int(round(largura_disponivel * (altura / float(largura))))
-            return max(80, min(proporcional, altura_maxima))
+            escala = min(
+                largura_maxima / float(largura),
+                altura_maxima / float(altura),
+            )
+            larg_final = max(80, int(round(largura * escala)))
+            alt_final = max(80, int(round(altura * escala)))
+            return larg_final, alt_final
     except Exception:
         pass
-    return None
+    return largura_maxima, min(largura_maxima, altura_maxima)
 
 
 def abrir_formulario_documento(
@@ -476,31 +481,41 @@ def _abrir_visualizador_documento(
 
     largura_tela = getattr(page, "width", None) or 360
     altura_tela = getattr(page, "height", None) or 720
-    largura_dialog = max(240, min(int(largura_tela) - 64, 420))
-    altura_max_img = max(220, min(int(altura_tela * 0.55), 460))
+    # Desconta inset_padding (16*2) + content_padding (16*2) = 64
+    largura_dialog = max(240, min(int(largura_tela) - 64, 380))
+    altura_max_img = max(180, min(int(altura_tela * 0.42), 340))
 
     dados_foto = _ler_bytes_imagem(arq_path)
     if dados_foto:
-        altura_img = _calcular_altura_imagem(
+        larg_img, alt_img = _calcular_dimensoes_imagem(
             dados_foto,
-            largura_disponivel=largura_dialog,
+            largura_maxima=largura_dialog,
             altura_maxima=altura_max_img,
         )
-        area_imagem: ft.Control = ft.Container(
-            width=largura_dialog,
-            height=altura_img,
-            bgcolor=None,
-            border_radius=RAIO_CARD,
-            clip_behavior=ft.ClipBehavior.HARD_EDGE,
-            alignment=ft.Alignment(0, 0),
-            content=ft.InteractiveViewer(
-                min_scale=1.0,
-                max_scale=5.0,
-                content=ft.Image(
-                    src=dados_foto,
-                    fit=ft.BoxFit.CONTAIN,
-                ),
-            ),
+        area_imagem: ft.Control = ft.Row(
+            [
+                ft.Container(
+                    width=larg_img,
+                    height=alt_img,
+                    bgcolor=None,
+                    border_radius=RAIO_CARD,
+                    clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                    content=ft.InteractiveViewer(
+                        width=larg_img,
+                        height=alt_img,
+                        min_scale=1.0,
+                        max_scale=5.0,
+                        clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                        content=ft.Image(
+                            src=dados_foto,
+                            width=larg_img,
+                            height=alt_img,
+                            fit=ft.BoxFit.CONTAIN,
+                        ),
+                    ),
+                )
+            ],
+            alignment=ft.MainAxisAlignment.CENTER,
         )
     else:
         area_imagem = ft.Container(
@@ -516,23 +531,6 @@ def _abrir_visualizador_documento(
         )
 
     meta_controles: list[ft.Control] = [
-        ft.Row(
-            [
-                chip_status(
-                    page,
-                    doc["tipo"],
-                    tom=TOM_TIPO_DOC.get(doc["tipo"], "neutro"),
-                ),
-                ft.Text(
-                    data_br,
-                    size=FONT_CORPO,
-                    weight=ft.FontWeight.W_600,
-                    color=pal.text,
-                ),
-            ],
-            spacing=SP_SM,
-            wrap=True,
-        ),
         area_imagem,
         ft.Text(
             "Use pinça ou rolagem para dar zoom na imagem.",
@@ -556,47 +554,72 @@ def _abrir_visualizador_documento(
             )
         )
 
-    barra_acoes = ft.Row(
+    # Grade 2x2 com Row normal (evita Wrap dentro de AlertDialog, que falha no Flutter)
+    barra_acoes = ft.Column(
         [
-            botao_secundario(
-                page,
-                "Compartilhar",
-                on_click=acao_compartilhar,
-                icone=ft.Icons.SHARE_OUTLINED,
+            ft.Row(
+                [
+                    botao_secundario(
+                        page,
+                        "Compartilhar",
+                        on_click=acao_compartilhar,
+                        icone=ft.Icons.SHARE_OUTLINED,
+                        expand=True,
+                    ),
+                    botao_secundario(
+                        page,
+                        "Salvar",
+                        on_click=acao_exportar,
+                        icone=ft.Icons.DOWNLOAD_OUTLINED,
+                        expand=True,
+                    ),
+                ],
+                spacing=SP_SM,
             ),
-            botao_secundario(
-                page,
-                "Salvar",
-                on_click=acao_exportar,
-                icone=ft.Icons.DOWNLOAD_OUTLINED,
-            ),
-            botao_secundario(
-                page,
-                "Editar",
-                on_click=acao_editar,
-                icone=ft.Icons.EDIT_OUTLINED,
-            ),
-            botao_secundario(
-                page,
-                "Excluir",
-                on_click=acao_excluir,
-                icone=ft.Icons.DELETE_OUTLINE,
-                perigo=True,
+            ft.Row(
+                [
+                    botao_secundario(
+                        page,
+                        "Editar",
+                        on_click=acao_editar,
+                        icone=ft.Icons.EDIT_OUTLINED,
+                        expand=True,
+                    ),
+                    botao_secundario(
+                        page,
+                        "Excluir",
+                        on_click=acao_excluir,
+                        icone=ft.Icons.DELETE_OUTLINE,
+                        perigo=True,
+                        expand=True,
+                    ),
+                ],
+                spacing=SP_SM,
             ),
         ],
-        wrap=True,
         spacing=SP_SM,
-        run_spacing=SP_SM,
+        tight=True,
     )
     meta_controles.append(barra_acoes)
 
     dialog = ft.AlertDialog(
+        scrollable=True,
+        bgcolor=pal.surface,
+        inset_padding=ft.Padding.symmetric(horizontal=16, vertical=24),
+        title_padding=ft.Padding.only(left=16, right=8, top=12, bottom=4),
+        content_padding=ft.Padding.only(left=16, right=16, top=4, bottom=16),
         title=ft.Row(
             [
+                chip_status(
+                    page,
+                    doc["tipo"],
+                    tom=TOM_TIPO_DOC.get(doc["tipo"], "neutro"),
+                ),
                 ft.Text(
-                    f"{doc['tipo']} · {data_br}",
+                    data_br,
                     size=FONT_SECAO,
                     weight=ft.FontWeight.W_600,
+                    color=pal.text,
                     expand=True,
                 ),
                 botao_icone(
@@ -606,6 +629,7 @@ def _abrir_visualizador_documento(
                     tooltip="Fechar",
                 ),
             ],
+            spacing=SP_SM,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         ),
         content=ft.Container(
@@ -614,7 +638,6 @@ def _abrir_visualizador_documento(
                 meta_controles,
                 tight=True,
                 spacing=SP_SM,
-                scroll=ft.ScrollMode.AUTO,
             ),
         ),
     )
