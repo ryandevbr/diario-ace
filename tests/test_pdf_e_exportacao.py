@@ -193,7 +193,7 @@ def test_compartilhar_ou_salvar_pdf_mantem_share_e_faz_fallback_com_src_bytes(mo
     page = _FakePage(_Picker())
 
     # Caso 1: compartilhamento funciona -> não precisa chamar save_file
-    async def _share_ok(p, caminho, mime_type="application/pdf", texto=""):
+    async def _share_ok(p, caminho, mime_type="application/pdf", texto="", **kwargs):
         share_chamado["ok"] = Path(caminho).read_bytes().startswith(b"%PDF")
         return True
 
@@ -212,7 +212,7 @@ def test_compartilhar_ou_salvar_pdf_mantem_share_e_faz_fallback_com_src_bytes(mo
     assert len(chamadas_save) == 0
 
     # Caso 2: compartilhamento indisponível -> fallback usa save_file com src_bytes
-    async def _share_falha(p, caminho, mime_type="application/pdf", texto=""):
+    async def _share_falha(p, caminho, mime_type="application/pdf", texto="", **kwargs):
         return False
 
     monkeypatch.setattr(share, "compartilhar_arquivo", _share_falha)
@@ -281,7 +281,7 @@ def test_dialogo_pdf_salvo_acoes_abrir_compartilhar_fechar_e_cancelar(monkeypatc
         async def launch_url(self, url, **kwargs):
             raise RuntimeError("ActivityNotFoundException: content:// blocked")
 
-    async def _fake_share(p, caminho, mime_type="application/pdf", texto=""):
+    async def _fake_share(p, caminho, mime_type="application/pdf", texto="", **kwargs):
         shared_calls.append((caminho, mime_type, texto))
         return True
 
@@ -334,6 +334,85 @@ def test_dialogo_pdf_salvo_acoes_abrir_compartilhar_fechar_e_cancelar(monkeypatc
         )
     )
     assert len(page_cancel.dialogs) == 0
+
+
+def test_diretorio_temporario_ignora_caminho_windows_em_dispositivo_nao_windows(
+    tmp_path, monkeypatch
+):
+    # Valida detecção de caminho Windows quando rodando em POSIX/Android
+    with monkeypatch.context() as mp:
+        mp.setattr(share.os, "name", "posix")
+        assert share._eh_caminho_windows_invalido(
+            r"C:\CODE\Diario ACE\app\.flet\storage\temp"
+        )
+        assert not share._eh_caminho_windows_invalido("/data/user/0/app/cache")
+
+    # Valida fallback de FLET_APP_STORAGE_TEMP inválido para FLET_APP_STORAGE_DATA/temp
+    pasta_data = tmp_path / "android_data"
+    monkeypatch.setenv(
+        "FLET_APP_STORAGE_TEMP",
+        r"C:\CODE\Diario ACE\app\.flet\storage\temp",
+    )
+    monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(pasta_data))
+    monkeypatch.setattr(
+        share,
+        "_eh_caminho_windows_invalido",
+        lambda c: c.startswith(r"C:\CODE"),
+    )
+
+    pasta_resolvida = share.obter_diretorio_temporario()
+    assert pasta_resolvida == pasta_data / "temp"
+    assert pasta_resolvida.is_dir()
+
+
+def test_gerar_bytes_temporario_valida_existencia_e_tamanho_nao_zero(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(share, "obter_diretorio_temporario", lambda: tmp_path)
+
+    # Gerador que não cria arquivo
+    with pytest.raises(FileNotFoundError):
+        share.gerar_bytes_temporario("ausente.pdf", lambda caminho: None)
+
+    # Gerador que cria arquivo vazio (0 bytes)
+    with pytest.raises(FileNotFoundError):
+        share.gerar_bytes_temporario(
+            "vazio.pdf", lambda caminho: Path(caminho).write_bytes(b"")
+        )
+
+
+def test_compartilhar_arquivo_usa_bytes_e_nao_chama_share_com_arquivo_inexistente(
+    tmp_path,
+):
+    chamadas_share: list = []
+
+    class _FakeShareService:
+        async def share_files(self, files, text=""):
+            chamadas_share.append((files, text))
+
+    page = _FakePage(None)
+    page._share_service = _FakeShareService()
+
+    # Arquivo inexistente -> retorna False sem chamar share_files
+    ok_inexistente = asyncio.run(
+        share.compartilhar_arquivo(page, str(tmp_path / "nao_existe.pdf"))
+    )
+    assert ok_inexistente is False
+    assert len(chamadas_share) == 0
+
+    # Arquivo válido -> envia ShareFile.from_bytes (sem path de outra máquina)
+    arq_ok = tmp_path / "relatorio.pdf"
+    arq_ok.write_bytes(b"%PDF-1.4 ok")
+    ok = asyncio.run(
+        share.compartilhar_arquivo(page, str(arq_ok), texto="Relatório")
+    )
+    assert ok is True
+    assert len(chamadas_share) == 1
+    share_file = chamadas_share[0][0][0]
+    assert share_file.path is None
+    assert share_file.data == b"%PDF-1.4 ok"
+    assert share_file.name == "relatorio.pdf"
+    assert share_file.mime_type == "application/pdf"
 
 
 def test_relatorio_tr_pdf_cabecalho_honesto_quatro_numeros_e_nao_informado(tmp_path):

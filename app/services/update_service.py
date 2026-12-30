@@ -59,11 +59,17 @@ def obter_destino_apk() -> Path:
             except Exception:
                 continue
 
-        temp_env = os.environ.get("FLET_APP_STORAGE_TEMP")
-        if temp_env:
-            pasta_temp = Path(temp_env)
-            pasta_temp.mkdir(parents=True, exist_ok=True)
-            return pasta_temp / "update.apk"
+        temp_env = (os.environ.get("FLET_APP_STORAGE_TEMP") or "").strip()
+        if temp_env and not (len(temp_env) >= 2 and temp_env[1] == ":" and os.name != "nt"):
+            try:
+                pasta_temp = Path(temp_env)
+                pasta_temp.mkdir(parents=True, exist_ok=True)
+                teste = pasta_temp / ".write_test"
+                teste.write_text("ok", encoding="utf-8")
+                teste.unlink()
+                return pasta_temp / "update.apk"
+            except Exception:
+                pass
 
     pasta_local = default_db_dir()
     pasta_local.mkdir(parents=True, exist_ok=True)
