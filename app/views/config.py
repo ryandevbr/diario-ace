@@ -24,7 +24,7 @@ from app.components.ui import (
     titulo_secao,
 )
 from app.services import backup_service, config_service, quarteirao_service
-from app.utils.files import obter_file_picker
+from app.utils.files import materializar_arquivo_picker, obter_file_picker
 from app.utils.share import gerar_bytes_temporario, salvar_arquivo_com_picker
 from app.views.config_secoes import (
     criar_secao_bairros,
@@ -148,13 +148,20 @@ def build(page: ft.Page) -> ft.Control:
                 dialog_title="Escolher backup (.zip ou .json)",
                 allow_multiple=False,
                 allowed_extensions=["zip", "json"],
+                with_data=True,
             )
             if not arquivos:
                 snack(page, "Importação cancelada.", tom="warning")
                 return
-            resumo = backup_service.importar_de_arquivo(
-                arquivos[0].path, substituir=True
+            copia = materializar_arquivo_picker(
+                arquivos[0], prefixo="backup_import_"
             )
+            try:
+                resumo = backup_service.importar_de_arquivo(
+                    copia, substituir=True
+                )
+            finally:
+                copia.unlink(missing_ok=True)
             croquis_txt = (
                 f", {resumo.get('croquis', 0)} croquis"
                 if resumo.get("croquis")

@@ -7,6 +7,7 @@ from uuid import uuid4
 from PIL import Image, ImageOps
 
 from app.database import db_session, default_db_dir
+from app.utils.files import normalizar_caminho_picker
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,23 @@ def comprimir_imagem_para_jpeg(
     destino_path = Path(destino)
     destino_path.parent.mkdir(parents=True, exist_ok=True)
 
-    fonte = io.BytesIO(origem) if isinstance(origem, (bytes, bytearray)) else Path(origem)
+    if isinstance(origem, (bytes, bytearray)):
+        if not origem:
+            raise FileNotFoundError(
+                "A foto selecionada está vazia. Selecione a imagem novamente."
+            )
+        fonte = io.BytesIO(origem)
+    else:
+        caminho_norm = normalizar_caminho_picker(str(origem))
+        if not caminho_norm or not Path(caminho_norm).is_file():
+            raise FileNotFoundError(
+                "A foto selecionada não foi encontrada. Selecione a imagem novamente."
+            )
+        if Path(caminho_norm).stat().st_size <= 0:
+            raise FileNotFoundError(
+                "A foto selecionada está vazia. Selecione a imagem novamente."
+            )
+        fonte = Path(caminho_norm)
     with Image.open(fonte) as img_orig:
         img = ImageOps.exif_transpose(img_orig)
 

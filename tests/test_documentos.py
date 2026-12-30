@@ -2,6 +2,7 @@ from datetime import date
 import json
 from pathlib import Path
 import sqlite3
+from types import SimpleNamespace
 import zipfile
 
 from PIL import Image
@@ -15,6 +16,7 @@ from app.services import (
     evento_service,
     tr_service,
 )
+from app.utils import files as files_utils
 
 
 @pytest.fixture()
@@ -288,3 +290,70 @@ def test_backup_zip_inclui_e_restaura_documentos_e_aceita_backup_antigo(
         backup_antigo_json, substituir=True
     )
     assert resumo_antigo["documento"] == 0
+
+
+def test_picker_normaliza_caminho_android_e_copia_imediata_evita_perda_do_cache(
+    tmp_path: Path, temp_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(files_utils, "default_db_dir", lambda: tmp_path)
+
+    # 1) Normalização de caminho Android em POSIX (sem barras invertidas)
+    with monkeypatch.context() as mp:
+        mp.setattr(files_utils.os, "name", "posix")
+        norm = files_utils.normalizar_caminho_picker(
+            r"\data\user\0\com.appveyor.flet\cache\file_picker\1798651629333\241554.jpg"
+        )
+        assert norm == "/data/user/0/com.appveyor.flet/cache/file_picker/1798651629333/241554.jpg"
+        norm2 = files_utils.normalizar_caminho_picker(
+            r"data\user\0\com.yferms.diarioace\cache\foto.jpg"
+        )
+        assert norm2 == "/data/user/0/com.yferms.diarioace/cache/foto.jpg"
+
+    # 2) Arquivo vindo do picker com bytes (mesmo com path inexistente do cache Android)
+    foto_tmp = _criar_foto_teste(tmp_path / "galeria_android.png", 900, 700)
+    arq_picker_bytes = SimpleNamespace(
+        name="241554.jpg",
+        path=r"\data\user\0\com.appveyor.flet\cache\file_picker\1798651629333\241554.jpg",
+        bytes=foto_tmp.read_bytes(),
+    )
+    copia = files_utils.materializar_arquivo_picker(arq_picker_bytes)
+    assert copia.is_file()
+    doc_id = documento_service.adicionar_documento(
+        tipo="Ocorrência",
+        data_doc=date(2026, 6, 1),
+        origem_foto=copia,
+        observacao="Importado via bytes do picker",
+    )
+    doc = documento_service.buscar_por_id(doc_id)
+    assert doc is not None
+    assert Path(doc["arquivo_path"]).is_file()
+
+    # 3) Arquivo vindo do picker via path: copiar na seleção sobrevive à limpeza do cache
+    cache_simulado = _criar_foto_teste(tmp_path / "cache_temporario.png", 600, 500)
+    arq_picker_path = SimpleNamespace(
+        name="cache_temporario.png",
+        path=str(cache_simulado),
+        bytes=None,
+    )
+    copia2 = files_utils.materializar_arquivo_picker(arq_picker_path)
+    # Simula o Android limpando cache/file_picker antes do usuário tocar em Salvar
+    cache_simulado.unlink()
+    assert not cache_simulado.exists()
+    assert copia2.is_file()
+
+    doc_id2 = documento_service.adicionar_documento(
+        tipo="Ponto",
+        data_doc=date(2026, 6, 2),
+        origem_foto=copia2,
+        observacao="Sobreviveu à limpeza do cache",
+    )
+    assert documento_service.buscar_por_id(doc_id2) is not None
+
+    # 4) Arquivo ausente e sem bytes -> FileNotFoundError claro em português
+    arq_sumido = SimpleNamespace(
+        name="sumido.jpg",
+        path=str(tmp_path / "nao_existe.jpg"),
+        bytes=None,
+    )
+    with pytest.raises(FileNotFoundError, match="Selecione novamente"):
+        files_utils.materializar_arquivo_picker(arq_sumido)

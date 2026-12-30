@@ -35,7 +35,7 @@ from app.components.ui import (
 from app.services import documento_service, evento_service
 from app.services.documento_service import TIPOS_DOCUMENTO
 from app.utils.datas import de_br, para_br
-from app.utils.files import obter_file_picker
+from app.utils.files import materializar_arquivo_picker, obter_file_picker
 from app.utils.share import compartilhar_arquivo, salvar_arquivo_com_picker
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,18 @@ def _rotulo_evento(ev) -> str:
     tipo_lbl = LABEL_TIPO_EVENTO.get(ev.tipo, ev.tipo.capitalize())
     obs_parte = f" — {ev.observacao}" if ev.observacao else ""
     return f"{para_br(ev.data)} · {tipo_lbl}{obs_parte}"
+
+
+def _ler_bytes_imagem(caminho: str | Path | None) -> bytes | None:
+    if not caminho:
+        return None
+    try:
+        arq = Path(caminho)
+        if arq.is_file() and arq.stat().st_size > 0:
+            return arq.read_bytes()
+    except OSError:
+        return None
+    return None
 
 
 def abrir_formulario_documento(
@@ -85,9 +97,20 @@ def abrir_formulario_documento(
 
     estado: dict = {
         "tipo": tipo_padrao,
-        "foto_origem": None,  # Path | bytes
+        "foto_staging": None,  # Path copiado imediatamente na seleção
         "foto_nome": "",
     }
+
+    def _limpar_staging() -> None:
+        antigo = estado.get("foto_staging")
+        if antigo:
+            try:
+                p = Path(antigo)
+                if p.is_file():
+                    p.unlink()
+            except OSError:
+                pass
+            estado["foto_staging"] = None
 
     # --- Foto (apenas ao adicionar novo documento) ---
     status_foto = ft.Text(
@@ -104,6 +127,7 @@ def abrir_formulario_documento(
                 dialog_title="Escolher foto do documento",
                 allow_multiple=False,
                 file_type=ft.FilePickerFileType.IMAGE,
+                with_data=True,
             )
         except Exception as ex:
             logger.exception("Erro ao abrir seletor de imagem: %s", ex)
@@ -118,28 +142,41 @@ def abrir_formulario_documento(
             return
 
         arq = arquivos[0]
-        if getattr(arq, "path", None):
-            estado["foto_origem"] = arq.path
-            estado["foto_nome"] = arq.name or Path(arq.path).name
+        try:
+            copia_local = materializar_arquivo_picker(
+                arq, prefixo="doc_staging_"
+            )
+        except FileNotFoundError:
+            snack(
+                page,
+                "A foto selecionada não está mais disponível. Selecione novamente.",
+                tom="warning",
+            )
+            return
+        except Exception as ex:
+            logger.exception("Erro ao preparar foto selecionada: %s", ex)
+            snack(
+                page,
+                "Não foi possível ler a foto escolhida. Selecione novamente.",
+                tom="danger",
+            )
+            return
+
+        _limpar_staging()
+        estado["foto_staging"] = copia_local
+        estado["foto_nome"] = getattr(arq, "name", None) or copia_local.name
+        dados_prev = _ler_bytes_imagem(copia_local)
+        if dados_prev:
             preview_box.content = ft.Image(
-                src=arq.path,
+                src=dados_prev,
                 width=120,
                 height=120,
                 fit=ft.BoxFit.COVER,
                 border_radius=RAIO_BOTAO,
             )
             preview_box.visible = True
-        elif getattr(arq, "bytes", None):
-            estado["foto_origem"] = bytes(arq.bytes)
-            estado["foto_nome"] = arq.name or "documento.jpg"
-            preview_box.visible = False
         else:
-            snack(
-                page,
-                "Não foi possível ler a foto escolhida.",
-                tom="danger",
-            )
-            return
+            preview_box.visible = False
 
         status_foto.value = f"Foto selecionada: {estado['foto_nome']}"
         status_foto.color = pal.primary
@@ -228,13 +265,15 @@ def abrir_formulario_documento(
             )
             return
 
-        if not eh_edicao and estado["foto_origem"] is None:
-            snack(
-                page,
-                "Escolha a foto do documento antes de salvar.",
-                tom="warning",
-            )
-            return
+        if not eh_edicao:
+            foto_staging = estado.get("foto_staging")
+            if foto_staging is None or not Path(foto_staging).is_file():
+                snack(
+                    page,
+                    "A foto selecionada não está disponível. Selecione a imagem novamente.",
+                    tom="warning",
+                )
+                return
 
         ev_id = int(dropdown_evento.value) if dropdown_evento.value else None
         obs = (campo_obs.value or "").strip() or None
@@ -253,11 +292,19 @@ def abrir_formulario_documento(
                 documento_service.adicionar_documento(
                     tipo=estado["tipo"],
                     data_doc=d_doc,
-                    origem_foto=estado["foto_origem"],
+                    origem_foto=estado["foto_staging"],
                     observacao=obs,
                     evento_id=ev_id,
                 )
+                _limpar_staging()
                 msg_ok = "Documento salvo com sucesso."
+        except FileNotFoundError:
+            snack(
+                page,
+                "A foto selecionada não foi encontrada. Selecione a imagem novamente.",
+                tom="warning",
+            )
+            return
         except Exception as ex:
             logger.exception("Erro ao salvar documento: %s", ex)
             snack(
@@ -328,7 +375,7 @@ def abrir_formulario_documento(
             ft.TextButton(
                 "Cancelar",
                 height=ALTURA_TOQUE_MIN,
-                on_click=lambda ev: page.pop_dialog(),
+                on_click=lambda ev: (_limpar_staging(), page.pop_dialog()),
             ),
             botao_primario(page, "Salvar", on_click=salvar),
         ],
@@ -408,7 +455,8 @@ def _abrir_visualizador_documento(
             _confirmar,
         )
 
-    if arq_existe:
+    dados_foto = _ler_bytes_imagem(arq_path)
+    if dados_foto:
         area_imagem: ft.Control = ft.Container(
             height=340,
             bgcolor=pal.surface_alt,
@@ -418,7 +466,7 @@ def _abrir_visualizador_documento(
                 min_scale=1.0,
                 max_scale=5.0,
                 content=ft.Image(
-                    src=arq_path,
+                    src=dados_foto,
                     fit=ft.BoxFit.CONTAIN,
                 ),
             ),
@@ -584,10 +632,10 @@ def build(page: ft.Page) -> ft.Control:
 
         for doc in docs:
             arq_path = doc.get("arquivo_path") or ""
-            arq_ok = bool(arq_path) and Path(arq_path).is_file()
-            if arq_ok:
+            dados_thumb = _ler_bytes_imagem(arq_path)
+            if dados_thumb:
                 miniatura: ft.Control = ft.Image(
-                    src=arq_path,
+                    src=dados_thumb,
                     width=64,
                     height=64,
                     fit=ft.BoxFit.COVER,

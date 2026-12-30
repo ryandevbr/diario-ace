@@ -33,6 +33,7 @@ from app.services import (
     tr_service,
 )
 from app.utils.datas import de_br, para_br
+from app.utils.files import materializar_arquivo_picker
 from app.utils.files import obter_file_picker
 
 
@@ -417,10 +418,17 @@ def _item_bairro(page: ft.Page, b: dict, recarregar) -> ft.Control:
                 dialog_title="Escolher croqui (imagem ou PDF)",
                 allow_multiple=False,
                 allowed_extensions=["jpg", "jpeg", "png", "pdf"],
+                with_data=True,
             )
             if not arquivos:
                 return
-            bairro_service.salvar_croqui(b["id"], arquivos[0].path)
+            copia = materializar_arquivo_picker(
+                arquivos[0], prefixo="croqui_import_"
+            )
+            try:
+                bairro_service.salvar_croqui(b["id"], str(copia))
+            finally:
+                copia.unlink(missing_ok=True)
             snack(page, f"Croqui anexado ao bairro {b['nome']}.")
             recarregar()
             page.update()
@@ -553,10 +561,17 @@ def criar_secao_banco_horas(
                 dialog_title="Escolher extrato",
                 allow_multiple=False,
                 allowed_extensions=["csv", "xlsx", "xlsm"],
+                with_data=True,
             )
             if not arquivos:
                 return
-            linhas = banco_horas_service.ler_planilha(arquivos[0].path)
+            copia = materializar_arquivo_picker(
+                arquivos[0], prefixo="extrato_import_"
+            )
+            try:
+                linhas = banco_horas_service.ler_planilha(str(copia))
+            finally:
+                copia.unlink(missing_ok=True)
             if not linhas:
                 snack(page, "Nenhuma linha encontrada.", tom="warning")
                 return

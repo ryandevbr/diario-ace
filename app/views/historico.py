@@ -32,7 +32,7 @@ from app.services import (
     tr_service,
 )
 from app.utils.datas import para_br
-from app.utils.files import obter_file_picker
+from app.utils.files import materializar_arquivo_picker, obter_file_picker
 from app.utils.share import compartilhar_ou_salvar_pdf, salvar_pdf_com_picker
 from app.views.historico_semanal import criar_item_producao, montar_visao_semanal
 
@@ -392,11 +392,18 @@ def build(page: ft.Page) -> ft.Control:
                 dialog_title="Escolher planilha",
                 allow_multiple=False,
                 allowed_extensions=["csv", "xlsx", "xlsm"],
+                with_data=True,
             )
             if not arquivos:
                 return
 
-            linhas = import_service.ler_planilha(arquivos[0].path)
+            copia = materializar_arquivo_picker(
+                arquivos[0], prefixo="planilha_import_"
+            )
+            try:
+                linhas = import_service.ler_planilha(str(copia))
+            finally:
+                copia.unlink(missing_ok=True)
             if not linhas:
                 snack(
                     page,
