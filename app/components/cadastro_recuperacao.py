@@ -279,6 +279,25 @@ class CadastroRecuperacaoSequencial:
         self._renderizar()
         return True
 
+    def trocar_lado_na_etapa_4(
+        self, novo_lado: str, nova_rua: str | None = None
+    ) -> None:
+        """Troca lado (e rua, quando da base) sem sair da etapa 4, preservando progresso."""
+        self.lado = novo_lado
+        if nova_rua is not None and nova_rua.strip():
+            rua_limpa = capitalizar_rua(nova_rua)
+            self.rua = rua_limpa
+            self.campo_rua.value = rua_limpa
+        self.campo_numero.value = ""
+        self.campo_obs.value = ""
+        self.erro_etapa4 = ""
+        self._renderizar()
+        if hasattr(self.page, "run_task"):
+            try:
+                self.page.run_task(self.campo_numero.focus)
+            except Exception:
+                pass
+
     def voltar(self) -> None:
         if self.etapa <= 1:
             self.pedir_fechar()
@@ -1006,6 +1025,149 @@ class CadastroRecuperacaoSequencial:
                 ),
             )
         ]
+
+        # Troca rápida de lado/rua sem sair da etapa 4
+        info_q = (
+            quarteirao_service.listar_ruas_do_quarteirao(
+                self.bairro_id, self.quarteirao
+            )
+            if self.bairro_id is not None and self.quarteirao
+            else {"ruas": [], "percurso_fixo": False}
+        )
+        ruas_base = info_q["ruas"]
+
+        if ruas_base:
+            chips_rapidos: list[ft.Control] = []
+            for idx_r, r_item in enumerate(ruas_base, start=1):
+                ld_txt = f"Lado {idx_r}"
+                nome_r = r_item["rua"]
+                ativo = (
+                    ld_txt == self.lado
+                    and quarteirao_service.normalizar_texto(nome_r)
+                    == quarteirao_service.normalizar_texto(self.rua)
+                ) or (
+                    ld_txt == self.lado
+                    and not any(
+                        quarteirao_service.normalizar_texto(x["rua"])
+                        == quarteirao_service.normalizar_texto(self.rua)
+                        for x in ruas_base
+                    )
+                )
+                chips_rapidos.append(
+                    ft.Container(
+                        height=ALTURA_TOQUE_MIN,
+                        padding=ft.Padding.symmetric(horizontal=SP_MD),
+                        alignment=ft.Alignment.CENTER,
+                        border_radius=RAIO_BOTAO,
+                        bgcolor=t.primary if ativo else t.surface,
+                        border=ft.Border.all(
+                            1, t.primary if ativo else t.border
+                        ),
+                        ink=True,
+                        on_click=lambda e, l=ld_txt, rn=nome_r: self.trocar_lado_na_etapa_4(
+                            l, rn
+                        ),
+                        content=ft.Text(
+                            f"{ld_txt} · {nome_r}",
+                            size=FONT_CORPO,
+                            weight=ft.FontWeight.W_600 if ativo else ft.FontWeight.W_500,
+                            color=t.on_primary if ativo else t.text,
+                        ),
+                    )
+                )
+
+            controles.append(
+                card(
+                    self.page,
+                    ft.Column(
+                        [
+                            ft.Text(
+                                f"Lados do quarteirão {self.quarteirao}",
+                                size=FONT_SECAO,
+                                weight=ft.FontWeight.W_600,
+                                color=t.text,
+                            ),
+                            ft.Text(
+                                "Toque para trocar de lado e rua sem voltar.",
+                                size=FONT_LEGENDA,
+                                color=t.text_muted,
+                            ),
+                            ft.Row(
+                                chips_rapidos,
+                                spacing=SP_SM,
+                                run_spacing=SP_SM,
+                                wrap=True,
+                            ),
+                        ],
+                        spacing=SP_SM,
+                    ),
+                    padding=SP_MD,
+                )
+            )
+        else:
+            opcoes_l = _opcoes_lados(0, self.lado)
+            chips_lados_sem_base: list[ft.Control] = []
+            for ld_txt in opcoes_l:
+                ativo = ld_txt == self.lado
+                chips_lados_sem_base.append(
+                    ft.Container(
+                        height=ALTURA_TOQUE_MIN,
+                        padding=ft.Padding.symmetric(horizontal=SP_MD),
+                        alignment=ft.Alignment.CENTER,
+                        border_radius=RAIO_BOTAO,
+                        bgcolor=t.primary if ativo else t.surface,
+                        border=ft.Border.all(
+                            1, t.primary if ativo else t.border
+                        ),
+                        ink=True,
+                        on_click=lambda e, l=ld_txt: self.trocar_lado_na_etapa_4(
+                            l
+                        ),
+                        content=ft.Text(
+                            ld_txt,
+                            size=FONT_CORPO,
+                            weight=ft.FontWeight.W_600 if ativo else ft.FontWeight.W_500,
+                            color=t.on_primary if ativo else t.text,
+                        ),
+                    )
+                )
+
+            def ao_editar_rua_etapa4(e) -> None:
+                novo_nome = (e.control.value or "").strip()
+                if novo_nome:
+                    self.rua = capitalizar_rua(novo_nome)
+                    self.campo_rua.value = self.rua
+
+            campo_rua_rapida = ft.TextField(
+                label="Rua",
+                value=self.rua,
+                on_change=ao_editar_rua_etapa4,
+            )
+
+            controles.append(
+                card(
+                    self.page,
+                    ft.Column(
+                        [
+                            ft.Text(
+                                f"Trocar lado do quarteirão {self.quarteirao}",
+                                size=FONT_SECAO,
+                                weight=ft.FontWeight.W_600,
+                                color=t.text,
+                            ),
+                            ft.Row(
+                                chips_lados_sem_base,
+                                spacing=SP_SM,
+                                run_spacing=SP_SM,
+                                wrap=True,
+                            ),
+                            campo_rua_rapida,
+                        ],
+                        spacing=SP_SM,
+                    ),
+                    padding=SP_MD,
+                )
+            )
         if self.erro_etapa4:
             controles.insert(
                 0,

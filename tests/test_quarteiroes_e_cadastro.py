@@ -357,3 +357,64 @@ def test_cadastro_recuperacao_oferece_todos_quarteiroes_e_lados_ate_8_e_q20_fora
     chaves = {(s["quarteirao"], s["lado"], s["rua"], s["numero"]) for s in salvos}
     assert ("9", "Lado 5", "Av. Minas Gerais", "120") in chaves
     assert ("20", "Lado 7", "Rua Nova do Q20", "45B") in chaves
+
+
+def test_troca_rapida_de_lado_na_etapa_4_mantem_contador_e_troca_rua_sem_voltar(
+    temp_db: Path,
+):
+    quarteirao_service.carregar_dados_iniciais()
+    bairro = bairro_service.buscar_por_nome("Cachoeira do Vale")
+    assert bairro is not None
+    trs = tr_service.listar_trs(2026)
+    page, _ = _mock_page()
+
+    # Cadastro em sequência vindo da produção (total_previsto=3) em CDV Q2
+    cad = abrir_cadastro_recuperacao(
+        page,
+        tr_id=trs[0].id,
+        bairro_id=bairro["id"],
+        bairro_nome=bairro["nome"],
+        total_previsto=3,
+    )
+    q2 = quarteirao_service.listar_ruas_do_quarteirao(bairro["id"], "2")["ruas"]
+    assert [r["rua"] for r in q2] == [
+        "Rua Rio Corrente",
+        "Rua João Pedreiro",
+        "Rua Rio Araguaia",
+    ]
+
+    # Entra na etapa 4 em Q2 / Lado 1 / Rua Rio Corrente
+    cad.escolher_quarteirao_lado("2", lado="Lado 1", avancar=True)
+    cad.escolher_rua("Rua Rio Corrente")
+    assert cad.etapa == 4
+    cad.campo_numero.value = "10"
+    cad.campo_obs.value = "Casa fechada 1"
+    assert cad.salvar_atual() is True
+    assert cad.cadastrados == 1
+    assert cad.etapa == 4
+    # "Salvar e outro" continua no mesmo lado e rua
+    assert cad.lado == "Lado 1"
+    assert cad.rua == "Rua Rio Corrente"
+
+    # Toca no chip do Lado 2 sem sair da etapa 4
+    cad.campo_numero.value = "99"
+    cad.campo_obs.value = "rascunho"
+    cad.trocar_lado_na_etapa_4("Lado 2", "Rua João Pedreiro")
+    assert cad.etapa == 4
+    assert cad.lado == "Lado 2"
+    assert cad.rua == "Rua João Pedreiro"
+    assert cad.campo_numero.value == ""
+    assert cad.campo_obs.value == ""
+    assert cad.cadastrados == 1  # contador preservado
+    assert "Q2/Lado 2" in cad.resumo_escolhas()
+    assert "Rua João Pedreiro" in cad.resumo_escolhas()
+
+    # Salva segundo endereço no Lado 2 sem voltar nenhuma tela
+    cad.campo_numero.value = "25"
+    assert cad.salvar_atual() is True
+    assert cad.cadastrados == 2
+
+    salvos = recuperacao_service.listar_por_tr(trs[0].id)
+    chaves = {(s["quarteirao"], s["lado"], s["rua"], s["numero"]) for s in salvos}
+    assert ("2", "Lado 1", "Rua Rio Corrente", "10") in chaves
+    assert ("2", "Lado 2", "Rua João Pedreiro", "25") in chaves
