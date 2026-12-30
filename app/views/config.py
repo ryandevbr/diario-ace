@@ -1,4 +1,5 @@
 from datetime import date
+import logging
 import flet as ft
 
 from app.components.tema import (
@@ -24,11 +25,14 @@ from app.components.ui import (
 )
 from app.services import backup_service, config_service, quarteirao_service
 from app.utils.files import obter_file_picker
+from app.utils.share import gerar_bytes_temporario, salvar_arquivo_com_picker
 from app.views.config_secoes import (
     criar_secao_bairros,
     criar_secao_banco_horas,
     criar_secao_trs,
 )
+
+logger = logging.getLogger(__name__)
 
 LABEL_TEMA = {
     "light": "Claro",
@@ -117,18 +121,26 @@ def build(page: ft.Page) -> ft.Control:
     async def exportar(e) -> None:
         try:
             nome = f"backup_ace_{date.today().isoformat()}.zip"
-            caminho = await picker.save_file(
-                dialog_title="Salvar backup (dados e croquis)",
-                file_name=nome,
-                allowed_extensions=["zip", "json"],
+            dados_bytes, _ = gerar_bytes_temporario(
+                nome, backup_service.exportar_para_arquivo
             )
-            if not caminho:
-                snack(page, "Exportação cancelada.", tom="warning")
-                return
-            backup_service.exportar_para_arquivo(caminho)
-            snack(page, f"Backup (com croquis) salvo em: {caminho}")
         except Exception as ex:
-            snack(page, f"Erro ao exportar: {ex}", tom="danger")
+            logger.exception("Erro ao gerar backup ZIP: %s", ex)
+            snack(
+                page,
+                "Não foi possível preparar o backup. Tente novamente.",
+                tom="danger",
+            )
+            return
+
+        await salvar_arquivo_com_picker(
+            page=page,
+            nome_arquivo=nome,
+            dados_bytes=dados_bytes,
+            allowed_extensions=["zip", "json"],
+            titulo_dialogo="Salvar backup (dados e croquis)",
+            msg_sucesso="Backup (com croquis) salvo com sucesso.",
+        )
 
     async def importar(e) -> None:
         try:

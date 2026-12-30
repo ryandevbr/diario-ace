@@ -1,5 +1,6 @@
 from dataclasses import asdict
 from datetime import date
+import logging
 import flet as ft
 
 from app.components.fluxo_producao import abrir_fluxo_producao
@@ -34,6 +35,8 @@ from app.utils.datas import para_br
 from app.utils.files import obter_file_picker
 from app.utils.share import compartilhar_ou_salvar_pdf, salvar_pdf_com_picker
 from app.views.historico_semanal import criar_item_producao, montar_visao_semanal
+
+logger = logging.getLogger(__name__)
 
 
 def build(page: ft.Page) -> ft.Control:
@@ -242,7 +245,12 @@ def build(page: ft.Page) -> ft.Control:
                     ),
                 )
             except Exception as ex:
-                snack(page, f"Erro ao gerar PDF: {ex}", tom="danger")
+                logger.exception("Erro ao gerar PDF do histórico: %s", ex)
+                snack(
+                    page,
+                    "Não foi possível salvar o relatório do TR. Tente novamente.",
+                    tom="danger",
+                )
 
         def confirmar(ev):
             page.pop_dialog()
@@ -288,7 +296,12 @@ def build(page: ft.Page) -> ft.Control:
                 ),
             )
         except Exception as ex:
-            snack(page, f"Erro ao compartilhar: {ex}", tom="danger")
+            logger.exception("Erro ao compartilhar PDF do histórico: %s", ex)
+            snack(
+                page,
+                "Não foi possível compartilhar o relatório do TR. Tente novamente.",
+                tom="danger",
+            )
 
     def exportar_relatorio_anual(e) -> None:
         pal = tokens(page)
@@ -305,10 +318,15 @@ def build(page: ft.Page) -> ft.Control:
                         caminho, dados
                     ),
                     titulo_dialogo="Salvar relatório anual",
-                    msg_sucesso="Relatório salvo em",
+                    msg_sucesso="Relatório anual salvo com sucesso.",
                 )
             except Exception as ex:
-                snack(page, f"Erro ao gerar relatório: {ex}", tom="danger")
+                logger.exception("Erro ao gerar relatório anual: %s", ex)
+                snack(
+                    page,
+                    "Não foi possível salvar o relatório anual. Tente novamente.",
+                    tom="danger",
+                )
 
         def confirmar(ev):
             page.pop_dialog()
@@ -356,11 +374,16 @@ def build(page: ft.Page) -> ft.Control:
                 lambda caminho: pdf_service.exportar_relatorio_anual_pdf(
                     caminho, dados
                 ),
-                titulo_dialogo="Salvar relatório",
-                msg_sucesso="Relatório salvo em",
+                titulo_dialogo="Salvar relatório anual",
+                msg_sucesso="Relatório anual salvo com sucesso.",
             )
         except Exception as ex:
-            snack(page, f"Erro ao compartilhar relatório: {ex}", tom="danger")
+            logger.exception("Erro ao compartilhar relatório anual: %s", ex)
+            snack(
+                page,
+                "Não foi possível compartilhar o relatório anual. Tente novamente.",
+                tom="danger",
+            )
 
     async def importar_planilha(e) -> None:
         pal = tokens(page)

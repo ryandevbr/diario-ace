@@ -1,4 +1,5 @@
 from datetime import date
+import logging
 import flet as ft
 
 from app.components.cadastro_recuperacao import abrir_cadastro_recuperacao
@@ -40,6 +41,8 @@ from app.services import (
 from app.utils.datas import para_br
 from app.utils.files import obter_file_picker
 from app.utils.share import compartilhar_ou_salvar_pdf, salvar_pdf_com_picker
+
+logger = logging.getLogger(__name__)
 
 TOM_STATUS: dict[str, str] = {
     "fechado": "danger",
@@ -261,7 +264,12 @@ def build(page: ft.Page) -> ft.Control:
                 ),
             )
         except Exception as ex:
-            snack(page, f"Erro ao gerar PDF: {ex}", tom="danger")
+            logger.exception("Erro ao exportar PDF de recuperação: %s", ex)
+            snack(
+                page,
+                "Não foi possível salvar a lista em PDF. Tente novamente.",
+                tom="danger",
+            )
 
     async def compartilhar_pdf(e) -> None:
         try:
@@ -275,7 +283,12 @@ def build(page: ft.Page) -> ft.Control:
                 ),
             )
         except Exception as ex:
-            snack(page, f"Erro ao compartilhar: {ex}", tom="danger")
+            logger.exception("Erro ao compartilhar PDF de recuperação: %s", ex)
+            snack(
+                page,
+                "Não foi possível compartilhar a lista em PDF. Tente novamente.",
+                tom="danger",
+            )
 
     def abrir_novo_endereco(e) -> None:
         abrir_cadastro_recuperacao(
