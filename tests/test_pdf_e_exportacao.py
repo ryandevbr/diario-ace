@@ -64,6 +64,15 @@ class _FakePage:
         self.services = []
         self.overlay = []
         self.snacks: list[str] = []
+        self.dialogs: list = []
+        self.popped: int = 0
+        self.theme_mode = None
+
+    def show_dialog(self, dialog):
+        self.dialogs.append(dialog)
+
+    def pop_dialog(self):
+        self.popped += 1
 
     def update(self):
         pass
@@ -109,7 +118,9 @@ def test_salvar_pdf_passa_src_bytes_android_e_desktop(tmp_path, monkeypatch):
     assert chamadas[0]["src_bytes"] is not None
     assert chamadas[0]["src_bytes"].startswith(b"%PDF")
     assert chamadas[0]["allowed_extensions"] == ["pdf"]
-    assert any(m.startswith("ok:") for m in mensagens)
+    assert len(page_android.dialogs) == 1
+    labels = [getattr(a, "content", None) or getattr(a, "text", None) for a in page_android.dialogs[0].actions]
+    assert labels == ["Fechar", "Compartilhar", "Abrir"]
 
     # Desktop: retorna caminho local e grava bytes no disco
     destino_desktop = tmp_path / "saida_desktop.pdf"
@@ -215,6 +226,114 @@ def test_compartilhar_ou_salvar_pdf_mantem_share_e_faz_fallback_com_src_bytes(mo
     )
     assert len(chamadas_save) == 1
     assert chamadas_save[0]["src_bytes"].startswith(b"%PDF")
+    assert len(page.dialogs) == 1
+
+
+def test_dialogo_pdf_salvo_acoes_abrir_compartilhar_fechar_e_cancelar(monkeypatch):
+    mensagens: list[str] = []
+    monkeypatch.setattr(
+        share,
+        "snack",
+        lambda page, msg, tom="ok": mensagens.append(f"{tom}:{msg}"),
+    )
+    monkeypatch.setattr(share, "obter_file_picker", lambda p: p._file_picker)
+
+    tr = TR(id=1, ano=2026, numero=1, data_inicio=date(2026, 1, 5), data_fim=date(2026, 1, 9), meta_min=100, meta_max=150)
+    uri_android = "content://com.android.externalstorage.documents/document/relatorio_tr.pdf"
+
+    class _PickerAndroid:
+        async def save_file(self, **kwargs):
+            return uri_android
+
+    # 1) Abrir com sucesso via UrlLauncher
+    launched: list[tuple] = []
+
+    class _LauncherOk:
+        async def can_launch_url(self, url):
+            return True
+
+        async def launch_url(self, url, **kwargs):
+            launched.append((url, kwargs))
+
+    page = _FakePage(_PickerAndroid())
+    page._url_launcher = _LauncherOk()
+    asyncio.run(
+        share.salvar_pdf_com_picker(
+            page,
+            "relatorio_abrir.pdf",
+            lambda caminho: pdf_service.exportar_historico_pdf(caminho, tr, [], [], {}),
+        )
+    )
+    assert len(page.dialogs) == 1
+    btn_fechar, btn_compartilhar, btn_abrir = page.dialogs[0].actions
+    asyncio.run(btn_abrir.on_click(None))
+    assert page.popped == 1
+    assert len(launched) == 1
+    assert launched[0][0] == uri_android
+
+    # 2) Abrir bloqueado no Android -> cai silenciosamente para compartilhamento
+    shared_calls: list[tuple] = []
+
+    class _LauncherBloqueado:
+        async def can_launch_url(self, url):
+            return True
+
+        async def launch_url(self, url, **kwargs):
+            raise RuntimeError("ActivityNotFoundException: content:// blocked")
+
+    async def _fake_share(p, caminho, mime_type="application/pdf", texto=""):
+        shared_calls.append((caminho, mime_type, texto))
+        return True
+
+    monkeypatch.setattr(share, "compartilhar_arquivo", _fake_share)
+    page2 = _FakePage(_PickerAndroid())
+    page2._url_launcher = _LauncherBloqueado()
+    asyncio.run(
+        share.salvar_pdf_com_picker(
+            page2,
+            "relatorio_fallback.pdf",
+            lambda caminho: pdf_service.exportar_historico_pdf(caminho, tr, [], [], {}),
+        )
+    )
+    _, btn_comp2, btn_abrir2 = page2.dialogs[0].actions
+    asyncio.run(btn_abrir2.on_click(None))
+    assert len(shared_calls) == 1
+    assert shared_calls[0][1] == "application/pdf"
+    assert not any("ActivityNotFoundException" in m for m in mensagens)
+    assert not any(m.startswith("danger:") for m in mensagens)
+
+    # 3) Botão Compartilhar usa compartilhamento existente
+    asyncio.run(btn_comp2.on_click(None))
+    assert len(shared_calls) == 2
+
+    # 4) Botão Fechar fecha sem abrir/compartilhar
+    page3 = _FakePage(_PickerAndroid())
+    asyncio.run(
+        share.salvar_pdf_com_picker(
+            page3,
+            "relatorio_fechar.pdf",
+            lambda caminho: pdf_service.exportar_historico_pdf(caminho, tr, [], [], {}),
+        )
+    )
+    btn_fechar3 = page3.dialogs[0].actions[0]
+    btn_fechar3.on_click(None)
+    assert page3.popped == 1
+    assert len(shared_calls) == 2
+
+    # 5) Cancelar seletor NÃO mostra diálogo de confirmação
+    class _PickerCancelado:
+        async def save_file(self, **kwargs):
+            return None
+
+    page_cancel = _FakePage(_PickerCancelado())
+    asyncio.run(
+        share.salvar_pdf_com_picker(
+            page_cancel,
+            "relatorio_cancelado.pdf",
+            lambda caminho: pdf_service.exportar_historico_pdf(caminho, tr, [], [], {}),
+        )
+    )
+    assert len(page_cancel.dialogs) == 0
 
 
 def test_relatorio_tr_pdf_cabecalho_honesto_quatro_numeros_e_nao_informado(tmp_path):
